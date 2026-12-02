@@ -3174,16 +3174,20 @@
       if (joinBtn) joinBtn.disabled = false;
     }
 
-    // 가족방을 읽어 온 뒤 저장된 입장 정보로 자동 입장 (나가기를 누른 적이 있으면 저장값이 없다)
-    if (!FT.myId() && typeof FT.restoreSession === 'function') {
+    // 가족방을 읽어 온 뒤 저장된 입장 정보로 자동 입장한다.
+    // (이미 세션이 있어도 한 번 거쳐서 옛 sessionStorage 세션을 localStorage로 옮기고
+    //  멤버 id가 바뀌었으면 새 id로 맞춘다. '나가기'를 누른 적이 있으면 저장값이 없다)
+    const alreadyIn = !!FT.myId();
+    if (typeof FT.restoreSession === 'function') {
       try {
-        if (FT.restoreSession()) {
-          const who = FT.me();
-          if (who) toast(who.role + ' ' + who.name + '님, 어서 오세요!');
-        }
+        FT.restoreSession();
       } catch (err) {
         console.warn('[가족톡] 자동 입장 실패', err);
       }
+    }
+    if (!alreadyIn && FT.myId()) {
+      const who = FT.me();
+      if (who) toast(who.role + ' ' + who.name + '님, 어서 오세요!');
     }
 
     const hint = $('#login-hint');

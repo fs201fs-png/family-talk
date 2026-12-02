@@ -1224,6 +1224,28 @@ def run():
               al2.is_visible("#main") and
               al2.evaluate("() => { const m = FT.me(); return m ? m.name : ''; }") == "미숙",
               al2.evaluate("() => { const m = FT.me(); return m ? m.name : ''; }"))
+        al2.close()
+
+        # (5) 예전 버전(sessionStorage)으로 로그인한 탭도 한 번 옮겨 담아 자동 입장
+        al.evaluate("""() => { const v = localStorage.getItem('familytalk.session.v2');
+            localStorage.removeItem('familytalk.session.v2');
+            sessionStorage.setItem('familytalk.session.v1', v); }""")
+        al.reload()
+        al.wait_for_selector("#main:not([hidden])", timeout=6000)
+        check("옛 sessionStorage 세션도 자동 입장 + localStorage로 이전",
+              al.is_visible("#main") and
+              al.evaluate("() => !!localStorage.getItem('familytalk.session.v2')"))
+
+        # (6) 저장된 이름이 가족방에 없으면 자동 입장하지 않고 초대코드 화면(새 프로필을 만들지 않음)
+        before_members = al.evaluate("() => FT.state.members.length")
+        al.evaluate("""() => localStorage.setItem('familytalk.session.v2',
+            JSON.stringify({ memberId: 'm_x', name: '없는사람', role: '삼촌' }))""")
+        al.reload()
+        al.wait_for_selector("#login:not([hidden])", timeout=6000)
+        check("저장된 이름이 가족에 없으면 초대코드 화면(프로필 새로 만들지 않음)",
+              al.is_visible("#login") and al.is_hidden("#main") and
+              al.evaluate("() => FT.state.members.length") == before_members,
+              "%s명 → %s명" % (before_members, al.evaluate("() => FT.state.members.length")))
         al_ctx.close()
 
         # =====================================================

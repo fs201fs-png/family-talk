@@ -436,28 +436,23 @@ window.FT = (function () {
     return s;
   }
 
-  /* 앱을 다시 열었을 때 자동 입장. 저장된 입장 정보가 없으면 null. */
+  /* 앱을 다시 열었을 때 자동 입장. 저장된 입장 정보가 없거나 가족방에서
+     같은 사람을 찾지 못하면 null (그때는 초대코드 화면으로 돌아간다).
+     여기서 새 멤버를 만들어 내지는 않는다 — 이름을 바꾼 경우 엉뚱한 프로필이 생기지 않도록. */
   function restoreSession() {
     const s = readSession();
     if (!s) return null;
     const member = matchMember(s);
-    if (member) {
-      saveSession({
-        memberId: member.id,
-        name: member.name,
-        role: member.role,
-        code: String(state.inviteCode),
-        joinedAt: s.joinedAt || Date.now(),
-        restoredAt: Date.now()
-      });
-      return member;
-    }
-    // 멤버 목록에 없으면(가족방 초기화·다른 기기) 저장된 이름으로 다시 입장시킨다
-    if (s.name) {
-      const result = joinFamily(state.inviteCode, s.name, s.role || '가족');
-      if (result.ok) return result.member;
-    }
-    return null;
+    if (!member) return null;
+    saveSession({
+      memberId: member.id,
+      name: member.name,
+      role: member.role,
+      code: String(state.inviteCode),
+      joinedAt: s.joinedAt || Date.now(),
+      restoredAt: Date.now()
+    });
+    return member;
   }
 
   /* 초기화 전에도 "자동 입장할 사람이 있는지"를 알 수 있게 (로그인 화면 깜빡임 방지) */

@@ -347,7 +347,7 @@ def main():
             return {active: reg && reg.active ? reg.active.scriptURL : null, cached: await caches.keys()};
         }""")
         check("서비스 워커 활성", sw["active"] == URL + "sw.js", sw["active"])
-        check("SW 캐시 버전 family-talk-v7", "family-talk-v7" in (sw["cached"] or []), sw["cached"])
+        check("SW 캐시 버전 family-talk-v8", "family-talk-v8" in (sw["cached"] or []), sw["cached"])
 
         ctxB.close()
         ctxA.close()
