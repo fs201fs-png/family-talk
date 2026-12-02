@@ -3,15 +3,16 @@
 카카오톡을 닮은, **가족 초대코드로만 들어오는** 한국어 가족 메신저입니다.
 설치형 웹앱(PWA)이라 홈 화면에 추가하면 앱처럼 열립니다.
 
-- 체험용 초대코드: **`1234`** (설정에서 변경 가능)
+- 초대코드: 가족에게 직접 전달하는 코드로만 입장 (데모 모드 기본값 `1234`, `firebase-config.js` 의 `FAMILY_CODE`)
 - 데모 모드: 인터넷·서버 없이 바로 동작. 같은 브라우저의 **다른 탭**과 실시간으로 주고받습니다.
-- Firebase 모드: `firebase-config.js` 에 무료 Firebase 키만 넣으면 **여러 스마트폰**에서 실시간 대화.
+- Firebase 모드: `firebase-config.js` 의 `MODE: 'firebase'` + Firebase 키로 **여러 스마트폰**에서 실시간 대화.
   → [FIREBASE_SETUP.md](FIREBASE_SETUP.md) (5분 가이드)
 
-## 라이브 데모
+## 라이브 주소
 
-- **https://fs201fs-png.github.io/family-talk/** (GitHub Pages)
-- 스마트폰 브라우저로 열고 "홈 화면에 추가"하면 앱처럼 설치됩니다. (초대코드 `1234`)
+- **https://fs201fs-png.github.io/family-talk/** (GitHub Pages · 실제 가족 Firebase 연결)
+- 스마트폰 브라우저로 열고 "홈 화면에 추가"하면 앱처럼 설치됩니다.
+- 로그인 화면에는 초대코드를 표시하지 않습니다. 가족에게 받은 코드를 입력하세요.
 
 ## 바로 열어 보기
 

@@ -43,6 +43,10 @@ def serve():
 def new_page(browser, viewport=None, scale=1, quiet=False, autoreply=False):
     ctx = browser.new_context(viewport=viewport or MOBILE, device_scale_factor=scale,
                               locale="ko-KR", timezone_id="Asia/Seoul")
+    # 로컬 테스트는 항상 데모 모드로 돌린다 (실제 가족 Firestore에 쓰지 않도록)
+    ctx.add_init_script("""try {
+        window.FT_CONFIG = Object.assign({ MODE: 'demo', FAMILY_CODE: '1234' }, window.FT_CONFIG || {});
+    } catch (e) {}""")
     if not autoreply:
         ctx.add_init_script("try{localStorage.setItem('ft_autoreply','0')}catch(e){}")
     page = ctx.new_page()
@@ -1005,8 +1009,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v4)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v4", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v5)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v5", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1037,6 +1041,9 @@ def run():
         fb.on("console", lambda m: CONSOLE_ERRORS.append(m.text) if m.type == "error" else None)
         fb.goto(base)
         fb.wait_for_selector("#login:not([hidden])", timeout=5000)
+        hint_text = fb.inner_text(".login__hint")
+        check("Firebase 모드 로그인 힌트에 초대코드 노출 없음",
+              "가족에게 받은 초대코드를 입력하세요" in hint_text and "1234" not in hint_text, hint_text)
         fb.fill("#code-input", "1234")
         fb.fill("#name-input", "삼촌")
         fb.click('.chip[data-role="직접 입력"]')
@@ -1048,6 +1055,27 @@ def run():
         fb.wait_for_timeout(400)
         body_text = fb.inner_text("#settings-body")
         check("Firebase 미설정 시 데모 폴백", "Firebase 연결에 실패" in body_text, "경고 표시")
+
+        # Firestore 문서 1MB 제한 — firebase 모드에서 700KB 초과 파일은 토스트로 막는다
+        fb.click('#settings-sheet [data-close-sheet]')
+        fb.wait_for_timeout(300)
+        fb.click('.tab[data-tab="chats"]')
+        fb.wait_for_timeout(250)
+        fb.click(".chat-row")
+        fb.wait_for_selector(".chat.is-open", timeout=3000)
+        fb.set_input_files("#file-input",
+                           {"name": "큰파일.pdf", "mimeType": "application/pdf",
+                            "buffer": b"%PDF-1.4\n" + b"x" * (800 * 1024)})
+        fb.wait_for_timeout(900)
+        toast_text = fb.inner_text("#toast") if fb.is_visible("#toast") else ""
+        check("Firebase 모드 700KB 초과 파일 차단 토스트",
+              "700KB" in toast_text and fb.locator(".bubble--file").count() == 0, toast_text)
+        fb.set_input_files("#file-input",
+                           {"name": "작은파일.pdf", "mimeType": "application/pdf",
+                            "buffer": b"%PDF-1.4\n" + b"y" * (120 * 1024)})
+        fb.wait_for_timeout(900)
+        check("Firebase 모드 700KB 이하 파일 전송", fb.locator(".bubble--file").count() >= 1,
+              "%d개" % fb.locator(".bubble--file").count())
         ctx5.close()
 
         # =====================================================

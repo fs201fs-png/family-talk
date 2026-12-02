@@ -2222,7 +2222,7 @@
     el.btnSend.disabled = el.msgInput.value.trim().length === 0;
   }
 
-  function compressImage(file) {
+  function compressImage(file, quality) {
     return new Promise(function (resolve, reject) {
       if (!file || !/^image\//.test(file.type)) { reject(new Error('not image')); return; }
       const reader = new FileReader();
@@ -2243,7 +2243,7 @@
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
+          resolve(canvas.toDataURL('image/jpeg', quality || 0.82));
         };
         img.src = reader.result;
       };
@@ -2255,7 +2255,15 @@
     if (!file) return;
     if (!/^image\//.test(file.type)) { toast('이미지 파일만 보낼 수 있어요'); return; }
     try {
-      const dataUrl = await compressImage(file);
+      let dataUrl = await compressImage(file);
+      // Firestore 문서 1MB 제한 — firebase 모드에서는 더 작게 다시 압축한다
+      if (isFirebaseMode() && dataUrlBytes(dataUrl) > FIREBASE_DOC_LIMIT) {
+        dataUrl = await compressImage(file, 0.6);
+      }
+      if (isFirebaseMode() && dataUrlBytes(dataUrl) > FIREBASE_DOC_LIMIT) {
+        toast('사진이 너무 커요. 700KB 이하 사진을 골라 주세요 (' + FT.fmtBytes(dataUrlBytes(dataUrl)) + ')');
+        return;
+      }
       if (!currentRoomId) return;
       FT.sendMessage(currentRoomId, { type: 'photo', image: dataUrl });
       setTimeout(scrollToBottom, 40);
@@ -2265,6 +2273,18 @@
   }
 
   const FILE_LIMIT = 2 * 1024 * 1024;
+  // Firestore 문서 1MB 제한에서 dataURL(약 1.33배)까지 감안해 700KB로 막는다
+  const FIREBASE_DOC_LIMIT = 700 * 1024;
+
+  function isFirebaseMode() {
+    return !!(window.FT_CONFIG && window.FT_CONFIG.MODE === 'firebase');
+  }
+
+  function dataUrlBytes(dataUrl) {
+    const s = String(dataUrl || '');
+    const comma = s.indexOf(',');
+    return Math.round((s.length - (comma + 1)) * 3 / 4);
+  }
 
   function readFileAsDataURL(file) {
     return new Promise(function (resolve, reject) {
@@ -2277,8 +2297,11 @@
 
   async function handleShareFile(file) {
     if (!file) return;
-    if (file.size > FILE_LIMIT) {
-      toast('파일은 2MB 이하만 보낼 수 있어요 (' + FT.fmtBytes(file.size) + ')');
+    const limit = isFirebaseMode() ? FIREBASE_DOC_LIMIT : FILE_LIMIT;
+    if (file.size > limit) {
+      toast(isFirebaseMode()
+        ? '파일은 700KB 이하만 보낼 수 있어요 · Firestore 저장 한도 (' + FT.fmtBytes(file.size) + ')'
+        : '파일은 2MB 이하만 보낼 수 있어요 (' + FT.fmtBytes(file.size) + ')');
       return;
     }
     try {
@@ -3078,8 +3101,15 @@
       console.warn('[가족톡] 초기화 오류', err);
     }
 
-    const hintCode = $('.login__hint b');
-    if (hintCode && FT.state) hintCode.textContent = FT.state.inviteCode;
+    const hint = $('#login-hint');
+    if (hint) {
+      if (isFirebaseMode()) {
+        // 실제 가족방에서는 초대코드를 화면에 노출하지 않는다.
+        hint.textContent = '가족에게 받은 초대코드를 입력하세요 · 등록된 이름이면 그 프로필로 입장해요';
+      } else if (FT.state) {
+        hint.innerHTML = '체험용 초대코드 <b>' + esc(FT.state.inviteCode) + '</b> · 등록된 이름이면 그 프로필로 입장해요';
+      }
+    }
 
     if (FT.myId()) enterApp(); else showLogin();
 

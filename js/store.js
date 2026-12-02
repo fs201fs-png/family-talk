@@ -1652,6 +1652,8 @@ window.FT = (function () {
     } catch (err) {
       console.warn('[가족톡] Firebase 연결 실패 — 데모 모드로 계속합니다.', err && err.message);
       remote = null;
+      // 연결이 안 되어도 설정된 우리 가족 초대코드로는 들어올 수 있게 맞춰 둔다
+      if (cfg.FAMILY_CODE) state.inviteCode = String(cfg.FAMILY_CODE);
       remoteNotice = 'Firebase 연결에 실패해 데모 모드로 실행 중이에요. firebase-config.js 설정을 확인해 주세요.';
     }
   }
@@ -1664,6 +1666,10 @@ window.FT = (function () {
       safeSet(localStorage, STATE_KEY, JSON.stringify(state));
     }
     normalize(state);
+
+    // firebase 모드에서는 설정된 가족 초대코드가 입장 기준 — 연결 전 화면도 일치시킨다
+    const cfgCode = window.FT_CONFIG || {};
+    if (cfgCode.MODE === 'firebase' && cfgCode.FAMILY_CODE) state.inviteCode = String(cfgCode.FAMILY_CODE);
 
     if ('BroadcastChannel' in window) {
       try {

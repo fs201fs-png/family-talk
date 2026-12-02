@@ -1,11 +1,12 @@
 /* 가족톡 서비스 워커 — 홈 화면 설치 + 오프라인에서도 대화 기록 열람 */
-const CACHE = 'family-talk-v4';
+const CACHE = 'family-talk-v5';
 const CORE = [
   './',
   './index.html',
   './css/styles.css',
   './js/stickers.js',
   './js/store.js',
+  './js/firebase-sync.js',
   './js/app.js',
   './firebase-config.js',
   './data/courses.json',
@@ -53,6 +54,22 @@ self.addEventListener('fetch', function (event) {
         return res;
       }).catch(function () {
         return caches.match('./index.html');
+      })
+    );
+    return;
+  }
+
+  // 실행 설정은 네트워크 우선 — 새 Firebase 설정이 예전 캐시에 가려지지 않게 한다
+  if (url.pathname.slice(-18) === 'firebase-config.js') {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req);
       })
     );
     return;
