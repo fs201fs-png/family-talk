@@ -22,7 +22,8 @@
     pay: '<svg viewBox="0 0 24 24" class="ico"><rect x="2.8" y="5.4" width="18.4" height="13.2" rx="3.4"/><path d="M2.8 10.1h18.4"/><path d="M7.4 14.9h3.2"/></svg>',
     link: '<svg viewBox="0 0 24 24" class="ico"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l3-3a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0l-3 3a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4"/></svg>',
     file: '<svg viewBox="0 0 24 24" class="ico"><path d="M13.5 3.5H7.2a2.7 2.7 0 0 0-2.7 2.7v11.6a2.7 2.7 0 0 0 2.7 2.7h9.6a2.7 2.7 0 0 0 2.7-2.7V9.4l-6-5.9Z"/><path d="M13.4 3.6V9.3h5.9"/></svg>',
-    download: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 4v10.5M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 18.5h15"/></svg>'
+    download: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 4v10.5M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 18.5h15"/></svg>',
+    back: '<svg viewBox="0 0 24 24" class="ico"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>'
   };
 
   const ROLE_OPTIONS = ['아빠', '엄마', '아들', '딸', '할머니', '할아버지'];
@@ -53,6 +54,12 @@
   let calCursor = (function () { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
   let calSelected = (function () { const d = new Date(); return FT_ymd(d); })();
   let scheduleForm = { title: '', date: '', time: '', place: '', memo: '', sourceMessageId: null, roomId: null };
+  let shopSection = 'coupang';
+  let shopPrevTab = 'family';
+  let shopForm = { id: null, name: '', qty: 1, price: 0, shipping: 'rocket', url: '', note: '', messageId: null };
+  let baeminNewForm = { title: '', store: '', note: '', roomId: null };
+  let baeminItemForm = { orderId: null, itemId: null, memberId: null, menu: '', option: '', qty: 1, price: 0 };
+  let baeminOpenId = null;
   function FT_ymd(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
@@ -161,6 +168,8 @@
     const count = FT.state.members.length;
     const photoCount = FT.photos().length;
     const shareCount = FT.linksOf().length + FT.filesOf().length;
+    const shopCount = FT.shoppingCounts();
+    const openOrders = FT.baeminList().filter(function (o) { return o.status === 'open'; }).length;
     let title = '가족', sub = FT.state.familyName + ' · ' + count + '명';
     if (currentTab === 'chats') { title = '채팅'; sub = '가족과 나누는 대화'; }
     if (currentTab === 'pay') { title = '페이'; sub = '가족 용돈 · 정산 기록'; }
@@ -169,8 +178,16 @@
       title = '캘린더'; sub = '다가오는 가족 일정 ' + up + '개';
     }
     if (currentTab === 'album') { title = '앨범'; sub = '사진 ' + photoCount + '장 · 링크·파일 ' + shareCount + '개'; }
+    if (currentTab === 'shop') {
+      title = '쿠팡·배민';
+      sub = '담김 ' + shopCount.cart + ' · 주문 중 ' + shopCount.ordered + ' · 배민 주문판 ' + openOrders + '개';
+    }
+    let lead = '';
+    if (currentTab === 'shop') {
+      lead = '<button class="iconbtn" type="button" data-act="shop-back" aria-label="뒤로">' + ICON.back + '</button>';
+    }
     let action = '';
-    if (currentTab === 'family' || currentTab === 'pay') {
+    if (currentTab === 'family' || currentTab === 'pay' || currentTab === 'shop') {
       action = '<button class="iconbtn" type="button" data-act="open-settings" aria-label="설정">' + ICON.gear + '</button>';
     } else if (currentTab === 'calendar') {
       action = '<button class="iconbtn" type="button" data-act="open-schedule" aria-label="일정 추가">' +
@@ -178,10 +195,16 @@
     } else if (currentTab === 'chats') {
       action = '<button class="iconbtn" type="button" data-act="go-family" aria-label="가족 목록">' + ICON.users + '</button>';
     }
-    el.appHeader.innerHTML =
+    const shopBtn = currentTab === 'shop' ? '' :
+      '<button class="shopbtn" type="button" data-act="open-shop" aria-label="쿠팡·배민 바로가기" ' +
+        'title="담긴 품목 ' + shopCount.cart + ' · 진행 중 주문 ' + shopCount.ordered + '">' +
+        '<span class="shopbtn__emoji" aria-hidden="true">🛒</span>' +
+        '<span class="shopbtn__label">쿠팡·배민</span>' +
+        '<i class="shopbtn__badge">' + shopCount.cart + '/' + shopCount.ordered + '</i></button>';
+    el.appHeader.innerHTML = lead +
       '<div class="appbar__titles"><h1 class="appbar__title">' + title + '</h1>' +
       '<p class="appbar__sub">' + esc(sub) + '</p></div>' +
-      '<div class="appbar__spacer"></div>' + action;
+      '<div class="appbar__spacer"></div>' + shopBtn + action;
   }
 
   function renderView() {
@@ -189,6 +212,7 @@
     else if (currentTab === 'chats') el.view.innerHTML = chatsHTML();
     else if (currentTab === 'pay') el.view.innerHTML = payHTML();
     else if (currentTab === 'calendar') el.view.innerHTML = calendarHTML();
+    else if (currentTab === 'shop') el.view.innerHTML = shopHTML();
     else el.view.innerHTML = albumHTML();
     el.view.scrollTop = 0;
   }
@@ -602,9 +626,15 @@
     if (currentTab === 'pay') renderView();
   }
 
-  function openSplitSheet() {
-    const ids = FT.state.members.map(function (m) { return m.id; });
-    splitForm = { total: splitForm.total || 0, ids: splitForm.ids.length ? splitForm.ids : ids, memo: splitForm.memo || '' };
+  function openSplitSheet(opts) {
+    const o = opts || {};
+    const memberIds = FT.state.members.map(function (m) { return m.id; });
+    const ids = (o.ids && o.ids.length) ? o.ids : (splitForm.ids.length ? splitForm.ids : memberIds);
+    splitForm = {
+      total: o.total != null ? o.total : (splitForm.total || 0),
+      ids: ids,
+      memo: o.memo != null ? o.memo : (splitForm.memo || '')
+    };
     el.splitBody.innerHTML = splitSheetHTML();
     openSheet(el.splitSheet);
   }
@@ -894,6 +924,10 @@
       '<button class="action-item" type="button" data-attach="file">' + ICON.file + '📎 파일 보내기</button>' +
       '<button class="action-item" type="button" data-attach="link">' + ICON.link + '🔗 링크 공유</button>' +
       '<button class="action-item" type="button" data-attach="pay">' + ICON.pay + '💸 가족 페이 보내기</button>' +
+      '<button class="action-item" type="button" data-attach="coupang">' +
+        '<span class="action-emoji">🛒</span>쿠팡 장바구니 담기</button>' +
+      '<button class="action-item" type="button" data-attach="baemin">' +
+        '<span class="action-emoji">🛵</span>배민 공동 주문 열기</button>' +
       '<button class="action-item" type="button" data-attach="schedule">' +
         '<svg viewBox="0 0 24 24" class="ico"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.8h17.2M8.2 3.4v3.2M15.8 3.4v3.2"/></svg>📅 일정 만들기</button>' +
       '<button class="action-item" type="button" data-attach="info">' + ICON.chat + '대화 정보</button>';
@@ -1072,6 +1106,454 @@
     toast('📅 가족 캘린더에 등록했어요 · ' + parsed.date.slice(5).replace('-', '/') + (parsed.time ? ' ' + parsed.time : ''));
   }
 
+  /* =========================================================
+     🛒 쿠팡 공용 장바구니 · 🛵 배민 가족 공동 주문판
+     ========================================================= */
+  function openShop(section) {
+    if (section) shopSection = section;
+    if (currentTab !== 'shop') shopPrevTab = currentTab;
+    currentTab = 'shop';
+    renderAppbar();
+    renderView();
+    updateTabbar();
+  }
+
+  function shopHTML() {
+    const c = FT.shoppingCounts();
+    const openOrders = FT.baeminList().filter(function (o) { return o.status === 'open'; }).length;
+    const seg = '<div class="shop-seg" role="tablist" aria-label="쿠팡·배민">' +
+      '<button class="shop-seg__btn' + (shopSection === 'coupang' ? ' is-active' : '') + '" type="button" ' +
+        'data-act="shop-section" data-id="coupang" role="tab" aria-selected="' + (shopSection === 'coupang') + '">' +
+        '🛒 쿠팡 장바구니 <b>' + (c.cart + c.ordered) + '</b></button>' +
+      '<button class="shop-seg__btn' + (shopSection === 'baemin' ? ' is-active' : '') + '" type="button" ' +
+        'data-act="shop-section" data-id="baemin" role="tab" aria-selected="' + (shopSection === 'baemin') + '">' +
+        '🛵 배민 주문판 <b>' + openOrders + '</b></button>' +
+      '</div>';
+    return '<div class="shop-view">' + seg +
+      (shopSection === 'baemin' ? baeminSectionHTML() : coupangSectionHTML()) + '</div>';
+  }
+
+  /* ---------------- 쿠팡 공용 장바구니 ---------------- */
+  function coupangSectionHTML() {
+    const c = FT.shoppingCounts();
+    const cart = FT.shoppingByStatus('in_cart');
+    const ordered = FT.shoppingByStatus('ordered');
+    const arrived = FT.shoppingByStatus('arrived');
+    const list = function (items, empty) {
+      return items.length
+        ? '<ul class="shop-list">' + items.map(shopItemHTML).join('') + '</ul>'
+        : '<p class="shop-empty">' + empty + '</p>';
+    };
+    return '<div class="shop-hero">' +
+        '<div class="shop-hero__text"><b>🛒 쿠팡 공용 장바구니</b>' +
+          '<span>가족이 같이 담고, 주문·도착까지 한눈에</span></div>' +
+        '<a class="shop-open" href="https://www.coupang.com/" target="_blank" rel="noopener noreferrer">쿠팡 열기 ↗</a>' +
+      '</div>' +
+      '<div class="shop-stats">' +
+        '<span class="shop-stat is-cart">담김 <b>' + c.cart + '</b></span>' +
+        '<span class="shop-stat is-ordered">주문 <b>' + c.ordered + '</b></span>' +
+        '<span class="shop-stat is-arrived">도착 <b>' + c.arrived + '</b></span>' +
+        '<button class="btn btn--primary btn--sm shop-add" type="button" data-act="shop-add">+ 품목 담기</button>' +
+      '</div>' +
+      '<h3 class="section-title">장바구니 <span>' + cart.length + '개</span></h3>' +
+      list(cart, '담긴 품목이 없어요.<br>채팅의 쿠팡 링크에서 원탭으로 담아 보세요.') +
+      '<h3 class="section-title">🚚 택배 보드 <span>주문 ' + ordered.length + ' · 도착 ' + arrived.length + '</span></h3>' +
+      list(ordered.concat(arrived), '주문한 품목이 없어요.<br>장바구니에서 주문완료를 눌러 보세요.');
+  }
+
+  function shopItemHTML(item) {
+    const who = memberById(item.requesterId);
+    const orderer = memberById(item.ordererId);
+    const lineTotal = FT.shoppingLineTotal(item);
+    const statusLabel = item.status === 'arrived' ? '도착완료' : item.status === 'ordered' ? '주문완료' : '담김';
+    const ship = item.shipping === 'normal'
+      ? '<span class="shop-ship is-normal">📦 일반배송</span>'
+      : '<span class="shop-ship is-rocket">🚀 로켓배송</span>';
+    const priceText = item.price > 0
+      ? FT.fmtWon(item.price) + '원' + (item.qty > 1 ? ' × ' + item.qty + ' = ' + FT.fmtWon(lineTotal) + '원' : '')
+      : '금액 미정';
+    const noteBits = [];
+    if (orderer) noteBits.push('주문자 ' + orderer.name);
+    if (item.note) noteBits.push(item.note);
+    return '<li class="shop-item is-' + esc(item.status) + '">' +
+      '<div class="shop-item__top">' + ship +
+        '<span class="shop-state is-' + esc(item.status) + '">' + statusLabel + '</span></div>' +
+      '<b class="shop-item__name">' + esc(item.name) + '</b>' +
+      '<p class="shop-item__meta">' + FT.fmtWon(item.price) + '원 × ' + item.qty + ' = <b>' + FT.fmtWon(lineTotal) + '원</b>' +
+        (who ? ' · 요청 ' + esc(who.name) : '') + '</p>' +
+      (noteBits.length ? '<p class="shop-item__note">🚚 ' + esc(noteBits.join(' · ')) + '</p>' : '') +
+      '<div class="shop-item__acts">' +
+        (item.url ? '<a class="shop-act" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">쿠팡 링크 ↗</a>' : '') +
+        '<button class="shop-act" type="button" data-act="shop-edit" data-id="' + item.id + '">수정</button>' +
+        (item.status === 'in_cart'
+          ? '<button class="shop-act is-primary" type="button" data-act="shop-order" data-id="' + item.id + '">주문완료</button>'
+          : item.status === 'ordered'
+            ? '<button class="shop-act is-primary" type="button" data-act="shop-arrive" data-id="' + item.id + '">도착완료</button>'
+            : '<span class="shop-act is-done">도착 완료 ✓</span>') +
+        '<button class="shop-act" type="button" data-act="shop-split" data-id="' + item.id + '">💸 N빵</button>' +
+        '<button class="shop-act is-del" type="button" data-act="shop-del" data-id="' + item.id + '" aria-label="품목 삭제">✕</button>' +
+      '</div></li>';
+  }
+
+  function openShopItemSheet(opts) {
+    const o = opts || {};
+    const item = o.id ? FT.shoppingItem(o.id) : null;
+    shopForm = item
+      ? { id: item.id, name: item.name, qty: item.qty, price: item.price, shipping: item.shipping,
+          url: item.url || '', note: item.note || '', messageId: item.messageId || null }
+      : { id: null, name: o.name || '', qty: o.qty || 1, price: o.price || 0, shipping: o.shipping || 'rocket',
+          url: o.url || '', note: '', messageId: o.messageId || null };
+    $('#shop-item-title').textContent = item ? '✏️ 품목 수정' : '🛒 쿠팡 장바구니 담기';
+    el.shopItemBody.innerHTML = shopItemSheetHTML();
+    openSheet(el.shopItemSheet);
+  }
+
+  function shopItemSheetHTML() {
+    const f = shopForm;
+    const ships = [['rocket', '🚀 로켓배송'], ['normal', '📦 일반배송']].map(function (s) {
+      return '<button class="pay-chip' + (f.shipping === s[0] ? ' is-active' : '') + '" type="button" ' +
+        'data-ship="' + s[0] + '" aria-pressed="' + (f.shipping === s[0]) + '">' + s[1] + '</button>';
+    }).join('');
+    const total = (Number(f.price) || 0) * (Number(f.qty) || 0);
+    return '<p class="pay-form__note" style="margin-top:0">가족 모두가 보는 공용 장바구니예요. 금액은 나중에 채워도 됩니다.</p>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">품목명</p>' +
+        '<input id="shop-name" class="pay-input" type="text" maxlength="40" value="' + esc(f.name) + '" ' +
+          'placeholder="예: 곰표 밀가루 2kg" aria-label="품목명">' +
+        '<div class="shop-row2">' +
+          '<label class="shop-field"><span>수량</span>' +
+            '<input id="shop-qty" class="pay-input" type="number" min="1" max="99" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
+          '<label class="shop-field"><span>예상 금액(개당)</span>' +
+            '<input id="shop-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="0" aria-label="예상 금액"></label>' +
+        '</div>' +
+        '<p class="pay-form__label">배송</p><div class="pay-chips">' + ships + '</div>' +
+        '<p class="pay-form__label">쿠팡 링크 <span>선택</span></p>' +
+        '<input id="shop-url" class="pay-input" type="url" inputmode="url" maxlength="300" value="' + esc(f.url) + '" ' +
+          'placeholder="https://www.coupang.com/..." aria-label="쿠팡 링크">' +
+        '<p class="pay-form__label">메모 <span>선택</span></p>' +
+        '<input id="shop-note" class="pay-input" type="text" maxlength="60" value="' + esc(f.note) + '" ' +
+          'placeholder="예: 목요일 도착 예정" aria-label="메모">' +
+      '</div>' +
+      '<p class="pay-form__sum">예상 합계 <b id="shop-total">' + FT.fmtWon(total) + '원</b></p>' +
+      '<button class="btn btn--primary pay-submit" type="button" data-act="save-shop-item">' +
+        (f.id ? '수정 저장' : '🛒 장바구니에 담기') + '</button>';
+  }
+
+  function readShopInputs() {
+    const nameEl = $('#shop-name');
+    if (nameEl) shopForm.name = nameEl.value;
+    const qtyEl = $('#shop-qty');
+    if (qtyEl) shopForm.qty = Math.max(1, Math.min(99, Number(qtyEl.value) || 1));
+    const priceEl = $('#shop-price');
+    if (priceEl) shopForm.price = Number(String(priceEl.value).replace(/[^0-9]/g, '')) || 0;
+    const urlEl = $('#shop-url');
+    if (urlEl) shopForm.url = urlEl.value.trim();
+    const noteEl = $('#shop-note');
+    if (noteEl) shopForm.note = noteEl.value;
+  }
+
+  function refreshShopTotal() {
+    readShopInputs();
+    const box = $('#shop-total');
+    if (box) box.textContent = FT.fmtWon(shopForm.price * shopForm.qty) + '원';
+  }
+
+  function submitShopItem() {
+    readShopInputs();
+    const f = shopForm;
+    const payload = { name: f.name, qty: f.qty, price: f.price, shipping: f.shipping, url: f.url, note: f.note };
+    const res = f.id
+      ? FT.updateShoppingItem(f.id, payload)
+      : FT.addShoppingItem(Object.assign({ messageId: f.messageId }, payload));
+    if (!res.ok) { toast(res.error); return; }
+    closeSheets();
+    toast(f.id ? '품목을 수정했어요' : '🛒 공용 장바구니에 담았어요');
+    if (currentTab === 'shop') { renderAppbar(); renderView(); }
+    else renderAppbar();
+  }
+
+  function guessCoupangName(msg) {
+    let t = String(msg.text || '').replace(/https?:\/\/[^\s<>"']+/gi, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(/^[\s·,\-–—]+/, '').replace(/[\s·,\-–—]+$/, '');
+    return (t || '쿠팡 상품').slice(0, 40);
+  }
+
+  function addCoupangFromMessage(messageId) {
+    const msg = FT.state.messages.find(function (m) { return m.id === messageId; });
+    if (!msg) return;
+    const url = FT.coupangLink(msg.text) || FT.coupangLink((msg.link || {}).url || '');
+    if (!url) { toast('쿠팡 링크를 찾지 못했어요'); return; }
+    if (FT.shoppingItemForMessage(msg.id)) { toast('이미 공용 장바구니에 담겼어요'); return; }
+    const res = FT.addShoppingItem({
+      name: guessCoupangName(msg), qty: 1, price: 0, url: url, shipping: 'rocket', messageId: msg.id
+    });
+    if (!res.ok) { toast(res.error); return; }
+    toast('🛒 공용 장바구니에 담았어요 · 금액은 품목에서 채워 주세요');
+  }
+
+  /* ---------------- 배민 가족 공동 주문판 ---------------- */
+  function baeminSectionHTML() {
+    const list = FT.baeminList();
+    const openOrders = list.filter(function (o) { return o.status === 'open'; });
+    const closed = list.length - openOrders.length;
+    return '<div class="shop-hero">' +
+        '<div class="shop-hero__text"><b>🛵 배민 가족 공동 주문판</b>' +
+          '<span>각자 메뉴를 담으면 합계가 바로 계산돼요</span></div>' +
+        '<a class="shop-open is-baemin" href="https://www.baemin.com/" target="_blank" rel="noopener noreferrer">배민 열기 ↗</a>' +
+      '</div>' +
+      '<div class="shop-stats">' +
+        '<span class="shop-stat is-cart">주문 중 <b>' + openOrders.length + '</b></span>' +
+        '<span class="shop-stat is-arrived">마감 <b>' + closed + '</b></span>' +
+        '<button class="btn btn--primary btn--sm shop-add" type="button" data-act="new-baemin">+ 새 주문판</button>' +
+      '</div>' +
+      (list.length
+        ? '<ul class="bm-list">' + list.map(baeminRowHTML).join('') + '</ul>'
+        : '<p class="shop-empty">아직 주문판이 없어요.<br>+ 새 주문판으로 오늘 저녁 메뉴를 모아 보세요.</p>');
+  }
+
+  function baeminRowHTML(order) {
+    const totals = FT.baeminMemberTotals(order);
+    const qty = FT.baeminItems(order).reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0);
+    const creator = memberById(order.createdBy);
+    return '<li class="bm-row is-' + esc(order.status) + '">' +
+      '<div class="bm-row__head"><b>' + esc(order.title) + '</b>' +
+        '<span class="bm-state is-' + esc(order.status) + '">' + (order.status === 'closed' ? '마감' : '주문 중') + '</span></div>' +
+      (order.store ? '<p class="bm-row__store">🏪 ' + esc(order.store) + '</p>' : '') +
+      (order.note ? '<p class="bm-row__note">⏰ ' + esc(order.note) + '</p>' : '') +
+      '<div class="bm-row__sum"><b>' + FT.fmtWon(FT.baeminTotal(order)) + '원</b>' +
+        '<span>' + totals.length + '명 · ' + qty + '개' + (creator ? ' · ' + esc(creator.name) + ' 열음' : '') + '</span></div>' +
+      '<button class="btn btn--ghost btn--sm bm-row__open" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
+        (order.status === 'closed' ? '주문 내역 보기' : '주문판 열기') + '</button></li>';
+  }
+
+  function openBaeminNewSheet(opts) {
+    const o = opts || {};
+    const group = FT.state.rooms.find(function (r) { return r.type === 'group'; });
+    baeminNewForm = {
+      title: o.title || '', store: o.store || '', note: o.note || '',
+      roomId: o.roomId || currentRoomId || (group ? group.id : null)
+    };
+    el.baeminNewBody.innerHTML = baeminNewSheetHTML();
+    openSheet(el.baeminNewSheet);
+  }
+
+  function baeminNewSheetHTML() {
+    const f = baeminNewForm;
+    const me = FT.myId();
+    const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.includes(me); });
+    const chips = rooms.map(function (r) {
+      const mine = f.roomId === r.id;
+      return '<button class="pay-chip' + (mine ? ' is-active' : '') + '" type="button" data-bmroom="' + r.id + '" ' +
+        'aria-pressed="' + mine + '">' + (r.type === 'group' ? '👨‍👩‍👧‍👦 ' : '💬 ') + esc(FT.roomTitle(r)) + '</button>';
+    }).join('');
+    return '<p class="pay-form__note" style="margin-top:0">주문판을 열면 고른 채팅방에 카드가 올라가고, 가족이 각자 메뉴를 담을 수 있어요.</p>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">제목</p>' +
+        '<input id="bm-new-title" class="pay-input" type="text" maxlength="30" value="' + esc(f.title) + '" ' +
+          'placeholder="예: 오늘 저녁 치킨" aria-label="주문판 제목">' +
+        '<p class="pay-form__label">가게명 <span>선택</span></p>' +
+        '<input id="bm-new-store" class="pay-input" type="text" maxlength="30" value="' + esc(f.store) + '" ' +
+          'placeholder="예: 땡초치킨 송도점" aria-label="가게명">' +
+        '<p class="pay-form__label">마감 메모 <span>선택</span></p>' +
+        '<input id="bm-new-note" class="pay-input" type="text" maxlength="40" value="' + esc(f.note) + '" ' +
+          'placeholder="예: 오후 8시까지 담아 주세요" aria-label="마감 메모">' +
+        '<p class="pay-form__label">올릴 채팅방</p><div class="pay-chips">' + chips + '</div>' +
+      '</div>' +
+      '<button class="btn btn--primary pay-submit" type="button" data-act="create-baemin">🛵 주문판 열기</button>';
+  }
+
+  function readBaeminNewInputs() {
+    const t = $('#bm-new-title');
+    if (t) baeminNewForm.title = t.value;
+    const s = $('#bm-new-store');
+    if (s) baeminNewForm.store = s.value;
+    const n = $('#bm-new-note');
+    if (n) baeminNewForm.note = n.value;
+  }
+
+  function submitBaeminOrder() {
+    readBaeminNewInputs();
+    const res = FT.createBaeminOrder(baeminNewForm);
+    if (!res.ok) { toast(res.error); return; }
+    const orderId = res.order.id;
+    closeSheets();
+    shopSection = 'baemin';
+    currentTab = 'shop';
+    renderAppbar();
+    renderView();
+    updateTabbar();
+    toast('🛵 주문판을 열었어요 · 가족이 메뉴를 담을 수 있어요');
+    setTimeout(function () { openBaeminSheet(orderId); }, 260);
+  }
+
+  function openBaeminSheet(orderId) {
+    const order = FT.baeminOrder(orderId);
+    if (!order) return;
+    baeminOpenId = orderId;
+    baeminItemForm = { orderId: orderId, itemId: null, memberId: FT.myId(), menu: '', option: '', qty: 1, price: 0 };
+    $('#baemin-title').textContent = '🛵 ' + order.title;
+    renderBaeminSheet();
+    openSheet(el.baeminSheet);
+  }
+
+  function renderBaeminSheet() {
+    el.baeminBody.innerHTML = baeminSheetHTML();
+  }
+
+  function baeminSheetHTML() {
+    const order = FT.baeminOrder(baeminOpenId);
+    if (!order) return '<p class="shop-empty">주문판을 찾을 수 없어요.</p>';
+    const closed = order.status === 'closed';
+    const items = FT.baeminItems(order);
+    const total = FT.baeminTotal(order);
+    const totals = FT.baeminMemberTotals(order);
+    const qty = items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0);
+    const creator = memberById(order.createdBy);
+    const f = baeminItemForm;
+    const editing = !!f.itemId;
+
+    const groups = totals.map(function (mt) {
+      const m = memberById(mt.memberId);
+      const mine = items.filter(function (i) { return i.memberId === mt.memberId; });
+      return '<div class="bm-group">' +
+        '<div class="bm-group__head">' + avatarHTML(m, 'avatar--xs') +
+          '<b>' + esc(m ? m.name : '가족') + '</b><span>' + FT.fmtWon(mt.amount) + '원</span></div>' +
+        '<ul class="bm-items">' + mine.map(function (i) {
+          return '<li><div class="bm-item__body"><b>' + esc(i.menu) + '</b>' +
+            (i.option ? '<em>' + esc(i.option) + '</em>' : '') +
+            '<span>' + i.qty + '개 · ' + FT.fmtWon(i.price * i.qty) + '원</span></div>' +
+            (closed ? '' : '<div class="bm-item__acts">' +
+              '<button type="button" data-act="bm-edit" data-id="' + i.id + '">수정</button>' +
+              '<button class="bm-del" type="button" data-act="bm-del" data-id="' + i.id + '" aria-label="메뉴 삭제">✕</button></div>') +
+            '</li>';
+        }).join('') + '</ul></div>';
+    }).join('');
+
+    const memberChips = FT.state.members.map(function (m) {
+      const on = f.memberId === m.id;
+      return '<button class="pay-chip pay-chip--person' + (on ? ' is-active' : '') + '" type="button" ' +
+        'data-bm-member="' + m.id + '" aria-pressed="' + on + '">' + avatarHTML(m, 'avatar--xs') +
+        '<span>' + esc(m.name) + '</span>' + (m.id === FT.myId() ? '<em>나</em>' : '') + '</button>';
+    }).join('');
+
+    const table = '<table class="bm-table"><thead><tr><th>메뉴</th><th>수량</th><th>금액</th></tr></thead><tbody>' +
+      (items.length ? items.map(function (i) {
+        return '<tr><td>' + esc(i.menu) + '</td><td>' + i.qty + '</td><td>' + FT.fmtWon(i.price * i.qty) + '</td></tr>';
+      }).join('') : '<tr><td colspan="3" class="bm-table__empty">아직 담긴 메뉴가 없어요</td></tr>') +
+      '</tbody><tfoot><tr><td>총합계</td><td>' + qty + '개</td><td><b>' + FT.fmtWon(total) + '원</b></td></tr></tfoot></table>';
+
+    const shareN = totals.length >= 2 ? totals.length : FT.state.members.length;
+    const per = shareN ? Math.round(total / shareN) : 0;
+
+    return '<div class="bm-sheet">' +
+      '<div class="bm-head">' +
+        '<div><p>' + (order.store ? '🏪 ' + esc(order.store) + ' · ' : '') +
+          (creator ? esc(creator.name) + ' 열음' : '가족 주문') + '</p></div>' +
+        '<span class="bm-state is-' + esc(order.status) + '">' + (closed ? '마감' : '주문 중') + '</span>' +
+      '</div>' +
+      (order.note ? '<p class="bm-note">⏰ ' + esc(order.note) + '</p>' : '') +
+
+      '<div class="bm-total"><span>총합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
+        '<span class="bm-total__sub">' + totals.length + '명 · ' + qty + '개 · 1인당 약 ' + FT.fmtWon(per) + '원</span></div>' +
+
+      (groups ? '<div class="bm-groups">' + groups + '</div>' : '<p class="shop-empty">첫 메뉴를 담아 보세요 👇</p>') +
+
+      '<h3 class="section-title" style="margin:16px 4px 8px">메뉴 요약표</h3>' + table +
+
+      (closed
+        ? '<div class="bm-closed">✅ 주문 마감 · ' + FT.fmtWon(total) + '원 N빵 정산을 보냈어요</div>'
+        : '<div class="bm-form">' +
+            '<h3 class="section-title" style="margin:16px 4px 8px">' + (editing ? '메뉴 수정' : '내 메뉴 담기') + '</h3>' +
+            '<p class="pay-form__label">누구 메뉴인가요?</p><div class="pay-chips">' + memberChips + '</div>' +
+            '<input id="bm-menu" class="pay-input" type="text" maxlength="30" value="' + esc(f.menu) + '" ' +
+              'placeholder="메뉴명 (예: 후라이드 치킨)" aria-label="메뉴명">' +
+            '<input id="bm-option" class="pay-input" type="text" maxlength="30" value="' + esc(f.option) + '" ' +
+              'placeholder="옵션/맵기 (예: 순한맛 · 1마리)" aria-label="옵션">' +
+            '<div class="shop-row2">' +
+              '<label class="shop-field"><span>수량</span>' +
+                '<input id="bm-qty" class="pay-input" type="number" min="1" max="20" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
+              '<label class="shop-field"><span>가격(원)</span>' +
+                '<input id="bm-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="0" aria-label="가격"></label>' +
+            '</div>' +
+            '<p class="bm-live" id="bm-live">이 메뉴 합계 <b>' + FT.fmtWon((f.price || 0) * (f.qty || 0)) + '원</b></p>' +
+            '<button class="btn btn--primary pay-submit" type="button" data-act="bm-add">' +
+              (editing ? '수정 저장' : '메뉴 담기') + '</button>' +
+            (editing ? '<button class="btn btn--ghost pay-submit" type="button" data-act="bm-cancel-edit">수정 취소</button>' : '') +
+          '</div>') +
+
+      '<div class="bm-actions">' +
+        '<a class="btn btn--ghost bm-appbtn" href="baemin://" data-act="open-baemin-app" data-fallback="https://www.baemin.com/">🛵 배민 앱 열기</a>' +
+        (closed
+          ? '<button class="btn btn--ghost" type="button" data-act="go-pay">페이에서 정산 보기</button>'
+          : '<button class="btn btn--primary" type="button" data-act="close-baemin">주문 완료 · N빵 정산</button>') +
+      '</div>' +
+      '<p class="pay-form__note">배민 앱에서 주문한 뒤, 총액으로 가족 페이 N빵 정산 봉투를 보내요.</p>' +
+      '</div>';
+  }
+
+  function readBaeminInputs() {
+    const menuEl = $('#bm-menu');
+    if (menuEl) baeminItemForm.menu = menuEl.value;
+    const optEl = $('#bm-option');
+    if (optEl) baeminItemForm.option = optEl.value;
+    const qtyEl = $('#bm-qty');
+    if (qtyEl) baeminItemForm.qty = Math.max(1, Math.min(20, Number(qtyEl.value) || 1));
+    const priceEl = $('#bm-price');
+    if (priceEl) baeminItemForm.price = Number(String(priceEl.value).replace(/[^0-9]/g, '')) || 0;
+  }
+
+  function refreshBaeminLive() {
+    readBaeminInputs();
+    const box = $('#bm-live', el.baeminBody);
+    if (box) box.innerHTML = '이 메뉴 합계 <b>' + FT.fmtWon(baeminItemForm.price * baeminItemForm.qty) + '원</b>';
+  }
+
+  function submitBaeminItem() {
+    readBaeminInputs();
+    const f = baeminItemForm;
+    const opts = { memberId: f.memberId, menu: f.menu, option: f.option, qty: f.qty, price: f.price };
+    const res = f.itemId
+      ? FT.updateBaeminItem(baeminOpenId, f.itemId, opts)
+      : FT.addBaeminItem(baeminOpenId, opts);
+    if (!res.ok) { toast(res.error); return; }
+    toast(f.itemId ? '메뉴를 수정했어요' : '🛵 ' + FT.fmtWon(f.price * f.qty) + '원 메뉴를 담았어요');
+    baeminItemForm = { orderId: baeminOpenId, itemId: null, memberId: f.memberId, menu: '', option: '', qty: 1, price: 0 };
+    renderBaeminSheet();
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+  }
+
+  function loadBaeminItemForEdit(itemId) {
+    const order = FT.baeminOrder(baeminOpenId);
+    const item = order && (order.items || []).find(function (i) { return i.id === itemId; });
+    if (!item) return;
+    baeminItemForm = { orderId: baeminOpenId, itemId: item.id, memberId: item.memberId,
+      menu: item.menu, option: item.option || '', qty: item.qty, price: item.price };
+    renderBaeminSheet();
+    const menuEl = $('#bm-menu');
+    if (menuEl) menuEl.focus({ preventScroll: true });
+  }
+
+  function closeBaemin() {
+    const res = FT.closeBaeminOrder(baeminOpenId);
+    if (!res.ok) { toast(res.error); return; }
+    toast('주문을 마감하고 N빵 정산 봉투를 보냈어요 · 1인당 ' + FT.fmtWon(Math.round(res.total / res.participants)) + '원');
+    baeminItemForm = { orderId: baeminOpenId, itemId: null, memberId: FT.myId(), menu: '', option: '', qty: 1, price: 0 };
+    renderBaeminSheet();
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+  }
+
+  function openBaeminApp(fallback) {
+    const url = fallback || 'https://www.baemin.com/';
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      window.location.href = 'baemin://';
+      setTimeout(function () { window.open(url, '_blank', 'noopener'); }, 900);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
   /* ---------------- 채팅방 ---------------- */
   function openRoom(roomId) {
     const room = FT.getRoom(roomId);
@@ -1202,6 +1684,8 @@
       content = '<div class="bubble bubble--link">' + quote + linkCardHTML(m) + '</div>';
     } else if (m.type === 'file') {
       content = '<div class="bubble bubble--file">' + quote + fileCardHTML(m) + '</div>';
+    } else if (m.type === 'baemin') {
+      content = '<div class="bubble bubble--baemin">' + quote + baeminCardHTML(m) + '</div>';
     } else {
       content = '<div class="bubble">' + quote + esc(m.text) + '</div>';
     }
@@ -1229,6 +1713,17 @@
       }
     }
 
+    let shopBtn = '';
+    if (!m.deleted && (m.type === 'text' || m.type === 'link')) {
+      const cUrl = FT.coupangLink(m.text) || FT.coupangLink((m.link || {}).url || '');
+      if (cUrl) {
+        const inCart = FT.shoppingItemForMessage(m.id);
+        shopBtn = '<button class="msg-shop' + (inCart ? ' is-done' : '') + '" type="button" ' +
+          'data-act="add-coupang" data-id="' + m.id + '">' +
+          (inCart ? '✅ 장바구니 담김' : '🛒 공용 장바구니 담기') + '</button>';
+      }
+    }
+
     return '<div class="' + classes.join(' ') + '" data-id="' + m.id + '">' +
       (!mine ? '<div class="msg__avatar' + (showAvatar ? '' : ' is-hidden') + '">' +
         (showAvatar ? avatarHTML(sender, 'avatar--sm') : avatarHTML(sender, 'avatar--sm')) + '</div>' : '') +
@@ -1236,7 +1731,34 @@
         (showName ? '<span class="msg__sender">' + esc(sender ? sender.name : '') + '</span>' : '') +
         '<div class="msg__line">' + content + meta + '</div>' +
         schedBtn +
+        shopBtn +
       '</div></div>';
+  }
+
+  /* ---------------- 배민 주문판 카드 (톡 말풍선) ---------------- */
+  function baeminCardHTML(m) {
+    const order = FT.baeminFor(m);
+    if (!order) {
+      return '<div class="bm-card is-void"><div class="bm-card__head">🛵 배민 공동 주문판</div>' +
+        '<p class="bm-card__store">주문판을 찾을 수 없어요</p></div>';
+    }
+    const total = FT.baeminTotal(order);
+    const totals = FT.baeminMemberTotals(order);
+    const qty = FT.baeminItems(order).reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0);
+    const closed = order.status === 'closed';
+    return '<div class="bm-card">' +
+      '<div class="bm-card__head">🛵 배민 공동 주문판<em class="bm-state is-' + esc(order.status) + '">' +
+        (closed ? '마감' : '주문 중') + '</em></div>' +
+      '<b class="bm-card__title">' + esc(order.title) + '</b>' +
+      (order.store ? '<p class="bm-card__store">🏪 ' + esc(order.store) + '</p>' : '') +
+      (order.note ? '<p class="bm-card__memo">⏰ ' + esc(order.note) + '</p>' : '') +
+      '<div class="bm-card__total">' + FT.fmtWon(total) + '<span>원</span><em>' + totals.length + '명 · ' + qty + '개</em></div>' +
+      '<ul class="bm-card__people">' + totals.map(function (t) {
+        const who = memberById(t.memberId);
+        return '<li><span>' + esc(who ? who.name : '가족') + '</span><b>' + FT.fmtWon(t.amount) + '원</b></li>';
+      }).join('') + '</ul>' +
+      '<button class="bm-card__open" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
+        (closed ? '주문 내역 보기' : '메뉴 담으러 가기') + '</button></div>';
   }
 
   /* ---------------- 메시지 액션 ---------------- */
@@ -1632,6 +2154,11 @@
       if (!btn) return;
       if (btn.getAttribute('data-act') === 'open-settings') openSettings();
       if (btn.getAttribute('data-act') === 'open-schedule') openScheduleSheet({ date: calSelected });
+      if (btn.getAttribute('data-act') === 'open-shop') openShop();
+      if (btn.getAttribute('data-act') === 'shop-back') {
+        currentTab = shopPrevTab || 'family';
+        renderAppbar(); renderView(); updateTabbar();
+      }
       if (btn.getAttribute('data-act') === 'go-family') {
         currentTab = 'family'; renderAppbar(); renderView(); updateTabbar();
       }
@@ -1659,6 +2186,42 @@
         if (acc) copyText(acc.type === 'toss' ? acc.url : (acc.number || ''));
       } else if (act === 'pay-filter') { payFilter = id; renderView(); }
       else if (act === 'album-filter') { albumFilter = id; renderView(); }
+      else if (act === 'open-shop') openShop();
+      else if (act === 'shop-section') { shopSection = id; renderAppbar(); renderView(); }
+      else if (act === 'shop-add') openShopItemSheet({});
+      else if (act === 'shop-edit') openShopItemSheet({ id: id });
+      else if (act === 'shop-order') {
+        const r = FT.markShoppingOrdered(id);
+        toast(r.ok ? '주문 완료로 기록했어요 · 단톡방에 알렸어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+      } else if (act === 'shop-arrive') {
+        const r = FT.markShoppingArrived(id);
+        toast(r.ok ? '도착 완료로 체크했어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+      } else if (act === 'shop-split') {
+        const item = FT.shoppingItem(id);
+        const lineTotal = FT.shoppingLineTotal(item);
+        if (!item) { toast('품목을 찾을 수 없어요'); return; }
+        if (lineTotal <= 0) {
+          toast('품목 금액을 먼저 채워 주세요');
+          openShopItemSheet({ id: item.id });
+          return;
+        }
+        openSplitSheet({ total: lineTotal, memo: item.name + ' N빵' });
+      } else if (act === 'shop-del') {
+        const r = FT.removeShoppingItem(id);
+        toast(r.ok ? '품목을 지웠어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+      } else if (act === 'new-baemin') openBaeminNewSheet({});
+      else if (act === 'open-baemin') openBaeminSheet(id);
+      else if (act === 'go-pay') {
+        closeSheets();
+        currentTab = 'pay';
+        renderAppbar(); renderView(); updateTabbar();
+      }
       else if (act === 'cal-prev' || act === 'cal-next') {
         const step = act === 'cal-prev' ? -1 : 1;
         const nd = new Date(calCursor.y, calCursor.m + step, 1);
@@ -1713,6 +2276,8 @@
         else if (what === 'file') el.fileInput.click();
         else if (what === 'link') openLinkSheet();
         else if (what === 'pay') openAllowanceSheet({});
+        else if (what === 'coupang') openShopItemSheet({});
+        else if (what === 'baemin') openBaeminNewSheet({});
         else if (what === 'schedule') openScheduleSheet({});
         else if (what === 'info') openInfo();
       }, 260);
@@ -1774,6 +2339,10 @@
     el.messages.addEventListener('click', function (e) {
       const payBtn = e.target.closest('[data-pay-act]');
       if (payBtn) { handlePayAction(payBtn); return; }
+      const shopBtn = e.target.closest('[data-act="add-coupang"]');
+      if (shopBtn) { addCoupangFromMessage(shopBtn.getAttribute('data-id')); return; }
+      const bmBtn = e.target.closest('[data-act="open-baemin"]');
+      if (bmBtn) { openBaeminSheet(bmBtn.getAttribute('data-id')); return; }
       const schedBtn = e.target.closest('[data-act="add-schedule"]');
       if (schedBtn) { addScheduleFromMessage(schedBtn.getAttribute('data-id')); return; }
       if (Date.now() - lastLongPress < 420) return;
@@ -1884,6 +2453,66 @@
       if (btn) submitSchedule();
     });
 
+    /* 쿠팡 공용 장바구니 시트 */
+    el.shopItemBody.addEventListener('input', refreshShopTotal);
+    el.shopItemBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act],[data-ship]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-ship')) {
+        readShopInputs();
+        shopForm.shipping = btn.getAttribute('data-ship');
+        el.shopItemBody.innerHTML = shopItemSheetHTML();
+        return;
+      }
+      if (btn.getAttribute('data-act') === 'save-shop-item') submitShopItem();
+    });
+
+    /* 배민 새 주문판 시트 */
+    el.baeminNewBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act],[data-bmroom]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-bmroom')) {
+        readBaeminNewInputs();
+        baeminNewForm.roomId = btn.getAttribute('data-bmroom');
+        el.baeminNewBody.innerHTML = baeminNewSheetHTML();
+        return;
+      }
+      if (btn.getAttribute('data-act') === 'create-baemin') submitBaeminOrder();
+    });
+
+    /* 배민 주문판 시트 */
+    el.baeminBody.addEventListener('input', function (e) {
+      if (e.target && (e.target.id === 'bm-qty' || e.target.id === 'bm-price')) refreshBaeminLive();
+    });
+    el.baeminBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act],[data-bm-member]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-bm-member')) {
+        readBaeminInputs();
+        baeminItemForm.memberId = btn.getAttribute('data-bm-member');
+        el.baeminBody.innerHTML = baeminSheetHTML();
+        return;
+      }
+      const act = btn.getAttribute('data-act');
+      if (act === 'bm-add') submitBaeminItem();
+      else if (act === 'bm-edit') loadBaeminItemForEdit(btn.getAttribute('data-id'));
+      else if (act === 'bm-cancel-edit') {
+        baeminItemForm = { orderId: baeminOpenId, itemId: null, memberId: baeminItemForm.memberId, menu: '', option: '', qty: 1, price: 0 };
+        renderBaeminSheet();
+      } else if (act === 'bm-del') {
+        const r = FT.removeBaeminItem(baeminOpenId, btn.getAttribute('data-id'));
+        toast(r.ok ? '메뉴를 뺐어요' : r.error);
+        renderAppbar();
+        if (r.ok) renderBaeminSheet();
+      } else if (act === 'close-baemin') closeBaemin();
+      else if (act === 'open-baemin-app') { e.preventDefault(); openBaeminApp(btn.getAttribute('data-fallback')); }
+      else if (act === 'go-pay') {
+        closeSheets();
+        currentTab = 'pay';
+        renderAppbar(); renderView(); updateTabbar();
+      }
+    });
+
     /* 설정 */
     el.settingsBody.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-act]');
@@ -1957,6 +2586,12 @@
     if (openSheetEl === el.settingsSheet) {
       // 설정 시트는 사용자가 입력 중일 수 있어 자동 갱신하지 않는다.
     }
+    if (openSheetEl === el.baeminSheet && baeminOpenId) {
+      // 다른 가족이 메뉴를 담았을 때 — 입력 중이 아니면 합계를 새로 계산한다
+      const active = document.activeElement;
+      const typing = active && el.baeminBody.contains(active) && /^bm-/.test(active.id || '');
+      if (!typing) renderBaeminSheet();
+    }
   }
 
   function scheduleRead() {
@@ -2014,6 +2649,12 @@
     el.linkBody = $('#link-body');
     el.scheduleSheet = $('#schedule-sheet');
     el.scheduleBody = $('#schedule-body');
+    el.shopItemSheet = $('#shop-item-sheet');
+    el.shopItemBody = $('#shop-item-body');
+    el.baeminNewSheet = $('#baemin-new-sheet');
+    el.baeminNewBody = $('#baemin-new-body');
+    el.baeminSheet = $('#baemin-sheet');
+    el.baeminBody = $('#baemin-body');
     el.composer = $('#composer');
     el.msgInput = $('#msg-input');
     el.btnSend = $('#btn-send');

@@ -467,6 +467,8 @@ def run():
         check("+ 메뉴에 링크·파일·페이·일정",
               "링크 공유" in attach_items and "파일 보내기" in attach_items and
               "가족 페이 보내기" in attach_items and "일정 만들기" in attach_items)
+        check("+ 메뉴에 🛒 쿠팡 담기·🛵 배민 주문 열기",
+              "쿠팡 장바구니 담기" in attach_items and "배민 공동 주문 열기" in attach_items, attach_items.replace("\n", " / "))
         pp.click('[data-attach="link"]')
         pp.wait_for_timeout(500)
         pp.fill("#link-url", "https://example.com/family-notice")
@@ -563,6 +565,203 @@ def run():
         ctx6.close()
 
         # =====================================================
+        # 1-3. 🛒 쿠팡 공용 장바구니 · 택배 보드 / 🛵 배민 가족 주문판
+        # =====================================================
+        ctx7, sp = new_page(browser)
+        ctx7.grant_permissions(["clipboard-read", "clipboard-write"])
+        sp.goto(base)
+        sp.wait_for_selector("#login:not([hidden])", timeout=5000)
+        login(sp, "1234", "동경", "아빠")
+        sp.wait_for_timeout(500)
+
+        check("헤더에 🛒 쿠팡·배민 바로가기", sp.is_visible(".shopbtn"), sp.inner_text(".shopbtn").replace("\n", " "))
+        check("배지 = 담긴 품목/진행 중 주문 수", "/" in sp.inner_text(".shopbtn__badge"),
+              sp.inner_text(".shopbtn__badge"))
+        sp.click(".shopbtn")
+        sp.wait_for_timeout(400)
+        check("어느 화면에서든 1탭으로 장바구니 열림",
+              sp.is_visible(".shop-view") and "쿠팡 장바구니" in sp.inner_text(".shop-seg"),
+              sp.inner_text(".appbar__title"))
+        check("쿠팡 열기 = https://www.coupang.com/",
+              sp.get_attribute(".shop-open", "href") == "https://www.coupang.com/",
+              sp.get_attribute(".shop-open", "href"))
+        seed_items = sp.eval_on_selector_all(".shop-item", "e => e.length")
+        check("시드 장바구니·택배 보드 품목", seed_items >= 3, "%d개" % seed_items)
+        check("상태별 합계(담김·주문·도착)",
+              sp.eval_on_selector_all(".shop-stat", "e => e.length") == 3,
+              sp.inner_text(".shop-stats").replace("\n", " "))
+
+        # --- 품목 직접 담기 ---
+        sp.click('[data-act="shop-add"]')
+        sp.wait_for_timeout(400)
+        check("품목 담기 시트", sp.is_visible("#shop-item-sheet"))
+        sp.fill("#shop-name", "테스트 생수 2L")
+        sp.fill("#shop-qty", "2")
+        sp.fill("#shop-price", "600")
+        sp.fill("#shop-url", "https://www.coupang.com/vp/products/9999")
+        sp.wait_for_timeout(250)
+        check("예상 합계 실시간 계산", "1,200원" in sp.inner_text("#shop-total"), sp.inner_text("#shop-total"))
+        sp.click('[data-act="save-shop-item"]')
+        sp.wait_for_timeout(500)
+        added = sp.evaluate("""() => { const i = FT.shoppingList().find(x => x.name === '테스트 생수 2L');
+                 return i ? {qty: i.qty, price: i.price, url: i.url, status: i.status, req: i.requesterId} : null; }""")
+        check("품목 추가(수량·금액·링크·요청자·담김 상태)",
+              added and added["qty"] == 2 and added["price"] == 600 and added["status"] == "in_cart" and
+              added["req"] == "m_dad", added)
+        check("담긴 품목 카드 표시", "테스트 생수 2L" in sp.inner_text(".shop-view"))
+
+        # --- 톡의 쿠팡 링크 → 원탭 담기 ---
+        sp.click('.tab[data-tab="chats"]')
+        sp.wait_for_timeout(300)
+        sp.click(".chat-row")
+        sp.wait_for_selector(".chat.is-open", timeout=3000)
+        sp.wait_for_timeout(700)
+        coupang_msg = sp.locator("#messages .msg", has_text="밀가루 다 떨어졌어").last
+        coupang_msg.scroll_into_view_if_needed()
+        msg_btn = coupang_msg.locator(".msg-shop")
+        check("쿠팡 링크 말풍선 아래 원탭 버튼",
+              msg_btn.count() == 1 and "공용 장바구니 담기" in msg_btn.inner_text(),
+              msg_btn.inner_text() if msg_btn.count() else "")
+        msg_btn.click()
+        sp.wait_for_timeout(600)
+        check("담은 뒤 ✅ 장바구니 담김으로 변경",
+              "장바구니 담김" in coupang_msg.locator(".msg-shop").inner_text(),
+              coupang_msg.locator(".msg-shop").inner_text())
+        one_tap = sp.evaluate("""() => { const i = FT.shoppingItemForMessage('seed_m14');
+                  return i ? {name: i.name, url: i.url, price: i.price, status: i.status} : null; }""")
+        check("쿠팡 링크 자동 감지 → 장바구니 저장",
+              one_tap and "coupang.com" in one_tap["url"] and one_tap["status"] == "in_cart" and
+              "밀가루" in one_tap["name"], one_tap)
+
+        # --- 주문완료 → 단톡방 알림 → 도착완료 ---
+        sp.click("#chat-back")
+        sp.wait_for_timeout(500)
+        sp.click(".shopbtn")
+        sp.wait_for_timeout(400)
+        order_btn = sp.locator('[data-act="shop-order"]').first
+        target_id = order_btn.get_attribute("data-id")
+        order_btn.click()
+        sp.wait_for_timeout(600)
+        ordered = sp.evaluate("(id) => { const i = FT.shoppingItem(id); return i ? {status: i.status, orderer: i.ordererId} : null; }", target_id)
+        check("주문완료 → 상태·주문자 기록",
+              ordered and ordered["status"] == "ordered" and ordered["orderer"] == "m_dad", ordered)
+        notice = sp.evaluate("""() => { const s = FT.state.messages.slice().reverse();
+                 return s.find(m => m.type === 'text' && m.text.indexOf('쿠팡 주문 완료') >= 0) || null; }""")
+        check("단톡방 주문 알림", bool(notice) and "주문자" in notice["text"],
+              notice["text"] if notice else "")
+        sp.locator('[data-act="shop-arrive"][data-id="%s"]' % target_id).first.click()
+        sp.wait_for_timeout(600)
+        arrived = sp.evaluate("(id) => FT.shoppingItem(id).status", target_id)
+        check("도착완료 체크", arrived == "arrived", arrived)
+
+        # --- 품목 금액으로 N빵 정산 ---
+        sp.locator('[data-act="shop-split"][data-id="seed_shop1"]').click()
+        sp.wait_for_timeout(500)
+        check("N빵 정산 시트에 품목 금액 자동 입력",
+              sp.is_visible("#split-sheet") and sp.input_value("#split-total") == "8900",
+              sp.input_value("#split-total"))
+        check("N빵 메모에 품목명", "곰표" in sp.input_value("#split-memo"), sp.input_value("#split-memo"))
+        sp.click('[data-act="send-split"]')
+        sp.wait_for_timeout(600)
+        last_split = sp.evaluate("""() => { const l = FT.state.payLedger.filter(e => e.kind === 'split');
+                    const e = l[l.length - 1]; return {total: e.total, memo: e.memo}; }""")
+        check("품목 금액으로 N빵 정산 생성",
+              last_split["total"] == 8900 and "곰표" in last_split["memo"], last_split)
+
+        # --- 배민 가족 공동 주문판 ---
+        sp.click('[data-act="shop-section"][data-id="baemin"]')
+        sp.wait_for_timeout(300)
+        check("배민 주문판 탭", "배민 주문판" in sp.inner_text(".shop-seg"))
+        seed_bm = sp.eval_on_selector_all(".bm-row", "e => e.length")
+        check("시드 배민 공동 주문판", seed_bm >= 1, "%d개" % seed_bm)
+
+        sp.click('[data-act="new-baemin"]')
+        sp.wait_for_timeout(400)
+        check("새 주문판 시트", sp.is_visible("#baemin-new-sheet"))
+        sp.fill("#bm-new-title", "테스트 저녁")
+        sp.fill("#bm-new-store", "테스트 가게")
+        sp.fill("#bm-new-note", "22시 마감")
+        sp.click('[data-act="create-baemin"]')
+        sp.wait_for_timeout(900)
+        created = sp.evaluate("""() => { const o = FT.baeminList().find(x => x.title === '테스트 저녁');
+                  return o ? {id: o.id, status: o.status, room: o.roomId, msg: !!o.messageId} : null; }""")
+        check("주문판 생성(제목·가게·마감 메모)",
+              created and created["status"] == "open" and created["room"] == "r_family", created)
+        card_preview = sp.evaluate("""(id) => { const m = FT.state.messages.find(x => x.type === 'baemin' &&
+                     (x.baemin || {}).orderId === id); return m ? FT.previewOf(m) : null; }""", created["id"])
+        check("선택한 채팅방에 🛵 공동 주문판 카드",
+              bool(created["msg"]) and card_preview and "테스트 저녁" in card_preview, card_preview)
+        check("주문판 시트 자동 열림", sp.is_visible("#baemin-sheet"))
+
+        def add_menu(member_id, menu, option, qty, price):
+            sp.click('[data-bm-member="%s"]' % member_id)
+            sp.wait_for_timeout(250)
+            sp.fill("#bm-menu", menu)
+            sp.fill("#bm-option", option)
+            sp.fill("#bm-qty", str(qty))
+            sp.fill("#bm-price", str(price))
+            sp.wait_for_timeout(200)
+            sp.click('[data-act="bm-add"]')
+            sp.wait_for_timeout(500)
+
+        add_menu("m_dad", "후라이드 치킨", "순한맛 · 1마리", 1, 20000)
+        add_menu("m_mom", "양념 치킨", "매운맛 · 1마리", 1, 21000)
+        add_menu("m_daughter", "콜라 1.25L", "", 2, 2500)
+        totals = sp.evaluate("""(id) => { const o = FT.baeminOrder(id);
+                    return {total: FT.baeminTotal(o), n: FT.baeminItems(o).length,
+                            members: FT.baeminMemberTotals(o).length}; }""", created["id"])
+        check("가족별 메뉴 담기·총합계 실시간 계산",
+              totals["total"] == 46000 and totals["n"] == 3 and totals["members"] == 3, totals)
+        check("총합계 화면 표시", "46,000" in sp.inner_text(".bm-total"), sp.inner_text(".bm-total").replace("\n", " "))
+        check("메뉴 요약표", sp.eval_on_selector_all(".bm-table tbody tr", "e => e.length") == 3,
+              sp.eval_on_selector_all(".bm-table tbody tr", "e => e.map(x => x.innerText)"))
+        check("가족별 소계 표시", sp.eval_on_selector_all(".bm-group", "e => e.length") == 3)
+
+        # 메뉴 수정 → 삭제
+        sp.locator('[data-act="bm-edit"]').last.click()
+        sp.wait_for_timeout(300)
+        check("메뉴 수정 폼에 기존 값", sp.input_value("#bm-menu") == "콜라 1.25L", sp.input_value("#bm-menu"))
+        sp.fill("#bm-qty", "3")
+        sp.click('[data-act="bm-add"]')
+        sp.wait_for_timeout(500)
+        edited = sp.evaluate("""(id) => { const o = FT.baeminOrder(id);
+                   return {total: FT.baeminTotal(o), qty: FT.baeminItems(o).find(i => i.menu === '콜라 1.25L').qty}; }""", created["id"])
+        check("메뉴 수정(수량 2→3) 합계 반영", edited["qty"] == 3 and edited["total"] == 48500, edited)
+        sp.locator('[data-act="bm-del"]').last.click()
+        sp.wait_for_timeout(500)
+        after_del = sp.evaluate("""(id) => { const o = FT.baeminOrder(id);
+                     return {total: FT.baeminTotal(o), n: FT.baeminItems(o).length}; }""", created["id"])
+        check("메뉴 삭제 합계 반영", after_del["n"] == 2 and after_del["total"] == 41000, after_del)
+
+        app_btn = sp.locator('[data-act="open-baemin-app"]')
+        check("배민 앱 열기(baemin:// → 웹 폴백)",
+              app_btn.count() == 1 and app_btn.get_attribute("href") == "baemin://" and
+              app_btn.get_attribute("data-fallback") == "https://www.baemin.com/",
+              app_btn.get_attribute("data-fallback") if app_btn.count() else "")
+
+        sizes = overflow(sp)
+        check("배민 주문판 시트 가로 오버플로 0px", sizes["doc"] <= sizes["win"] and sizes["body"] <= sizes["win"], sizes)
+
+        # 주문 완료 → N빵 정산
+        sp.click('[data-act="close-baemin"]')
+        sp.wait_for_timeout(900)
+        closed = sp.evaluate("""(id) => { const o = FT.baeminOrder(id);
+                   return {status: o.status, pay: o.payEntryId}; }""", created["id"])
+        check("주문 완료 → 마감 표시", closed and closed["status"] == "closed", closed)
+        entry = sp.evaluate("""(id) => { const o = FT.baeminOrder(id); const e = FT.payEntry(o.payEntryId);
+                   return e ? {total: e.total, n: e.participants.length, memo: e.memo} : null; }""", created["id"])
+        check("총액 기준 가족 페이 N빵 연결",
+              entry and entry["total"] == 41000 and entry["n"] >= 2 and "테스트 저녁" in entry["memo"], entry)
+        check("마감 안내·정산 버튼", "마감" in sp.inner_text(".bm-sheet") and
+              sp.locator('[data-act="go-pay"]').count() == 1)
+
+        sp.click('#baemin-sheet [data-close-sheet]')
+        sp.wait_for_timeout(400)
+        sizes = overflow(sp)
+        check("쿠팡·배민 가로 오버플로 0px", sizes["doc"] <= sizes["win"] and sizes["body"] <= sizes["win"], sizes)
+        ctx7.close()
+
+        # =====================================================
         # 2. 멀티탭 실시간 동기화 (BroadcastChannel + localStorage)
         # =====================================================
         ctx2, p1 = new_page(browser)
@@ -602,6 +801,22 @@ def run():
         except Exception:
             back = False
         check("양방향 실시간 동기화", back)
+
+        # 장바구니·주문판도 다른 탭으로 동기화
+        p1.evaluate("() => FT.addShoppingItem({ name: '멀티탭 공유 품목', qty: 1, price: 1000 })")
+        try:
+            p2.wait_for_function("() => FT.state.shoppingItems.some(i => i.name === '멀티탭 공유 품목')", timeout=4000)
+            sync_shop = True
+        except Exception:
+            sync_shop = False
+        check("장바구니 다른 탭 실시간 동기화", sync_shop)
+        p2.evaluate("() => FT.createBaeminOrder({ title: '멀티탭 주문판' })")
+        try:
+            p1.wait_for_function("() => FT.state.baeminOrders.some(o => o.title === '멀티탭 주문판')", timeout=4000)
+            sync_bm = True
+        except Exception:
+            sync_bm = False
+        check("배민 주문판 다른 탭 실시간 동기화", sync_bm)
         ctx2.close()
 
         # =====================================================

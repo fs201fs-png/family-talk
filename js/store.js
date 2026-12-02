@@ -10,7 +10,7 @@ window.FT = (function () {
   const STATE_KEY = 'familytalk.state.v1';
   const SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -73,6 +73,9 @@ window.FT = (function () {
     } },
     { key: 'youtube', label: 'YouTube', match: function (h) {
       return h === 'youtube.com' || h.slice(-13) === '.youtube.com' || h === 'youtu.be';
+    } },
+    { key: 'coupang', label: '쿠팡', match: function (h) {
+      return h === 'coupang.com' || h.slice(-12) === '.coupang.com';
     } }
   ];
   function parseUrl(text) {
@@ -95,6 +98,21 @@ window.FT = (function () {
       platform: platform ? platform.key : 'web',
       label: platform ? platform.label : '웹 링크'
     };
+  }
+
+  /* ---------------- 쿠팡 링크 감지 ---------------- */
+  // coupang.com / link.coupang.com 주소가 들어 있는 메시지에서 첫 쿠팡 링크를 찾는다
+  function coupangLink(text) {
+    const urls = String(text || '').match(/https?:\/\/[^\s<>"']+/gi) || [];
+    for (let i = 0; i < urls.length; i++) {
+      try {
+        const u = new URL(urls[i]);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+        const h = u.hostname.toLowerCase().replace(/^www\./, '');
+        if (h === 'coupang.com' || h.slice(-12) === '.coupang.com') return u.href;
+      } catch (e) { /* 주소가 아니면 건너뛴다 */ }
+    }
+    return null;
   }
 
   /* ---------------- 가족 캘린더 시드 ---------------- */
@@ -168,6 +186,11 @@ window.FT = (function () {
         text: '그럼 9시 전에 들어와라~', readBy: ['m_mom'] }),
       msg({ id: 'seed_m13', roomId: 'r_family', senderId: 'm_mom', createdAt: at(0, 8, 40), type: 'photo',
         image: 'assets/photos/cake.jpg', text: '하은이 생일 케이크 사진도 여기 모아두자 🎂', readBy: ['m_mom'] }),
+      msg({ id: 'seed_m14', roomId: 'r_family', senderId: 'm_mom', createdAt: at(0, 9, 5), type: 'link',
+        link: detectLink('https://www.coupang.com/vp/products/1001'),
+        text: '밀가루 다 떨어졌어. 이거 사다 줄 수 있어?', readBy: ['m_mom'] }),
+      msg({ id: 'seed_bmmsg1', roomId: 'r_family', senderId: 'm_mom', createdAt: at(0, 11, 10), type: 'baemin',
+        text: '오늘 저녁 치킨', baemin: { orderId: 'seed_bm1' }, readBy: ['m_mom'] }),
 
       /* --- 가족 페이 봉투 --- */
       msg({ id: 'seed_paym1', roomId: 'r_family', senderId: 'm_mom', createdAt: at(-1, 20, 10), type: 'pay',
@@ -228,6 +251,31 @@ window.FT = (function () {
         status: 'open', createdAt: at(0, 8, 0), doneAt: null }
     ];
 
+    /* --- 쿠팡 공용 장바구니 · 택배 보드 --- */
+    const shoppingItems = [
+      { id: 'seed_shop1', name: '곰표 밀가루 2kg', qty: 1, price: 8900, shipping: 'rocket',
+        url: 'https://www.coupang.com/vp/products/1001', requesterId: 'm_mom', status: 'in_cart',
+        ordererId: null, note: '', messageId: null, createdAt: at(0, 9, 10), orderedAt: null, arrivedAt: null },
+      { id: 'seed_shop2', name: '하은 수학 문제집 세트', qty: 1, price: 16800, shipping: 'normal',
+        url: '', requesterId: 'm_daughter', status: 'ordered', ordererId: 'm_dad',
+        note: '목요일 도착 예정', messageId: null, createdAt: at(-1, 19, 20), orderedAt: at(0, 7, 40), arrivedAt: null },
+      { id: 'seed_shop3', name: '주방 세제 리필', qty: 3, price: 3200, shipping: 'rocket',
+        url: '', requesterId: 'm_mom', status: 'arrived', ordererId: 'm_mom',
+        note: '현관 앞에 놓여 있어요', messageId: null, createdAt: at(-3, 11, 0), orderedAt: at(-3, 11, 20), arrivedAt: at(-1, 15, 20) }
+    ];
+
+    /* --- 배민 가족 공동 주문판 --- */
+    const baeminOrders = [
+      { id: 'seed_bm1', title: '오늘 저녁 치킨', store: '땡초치킨 송도점', note: '오후 8시까지 담아 주세요',
+        roomId: 'r_family', createdBy: 'm_mom', createdAt: at(0, 11, 10), status: 'open',
+        closedAt: null, payEntryId: null, messageId: 'seed_bmmsg1',
+        items: [
+          { id: 'seed_bmi1', memberId: 'm_mom', menu: '후라이드 치킨', option: '순한맛 · 1마리', qty: 1, price: 20000, addedAt: at(0, 11, 12) },
+          { id: 'seed_bmi2', memberId: 'm_daughter', menu: '치즈볼', option: '2개', qty: 1, price: 3000, addedAt: at(0, 11, 15) },
+          { id: 'seed_bmi3', memberId: 'm_son', menu: '콜라 1.25L', option: '', qty: 1, price: 2500, addedAt: at(0, 11, 17) }
+        ] }
+    ];
+
     return {
       version: 3,
       rev: 1,
@@ -241,6 +289,8 @@ window.FT = (function () {
       missions: missions,
       payAccounts: payAccounts,
       calendarEvents: seedCalendarEvents(),
+      shoppingItems: shoppingItems,
+      baeminOrders: baeminOrders,
       settings: { autoReply: true },
       createdAt: at(-30, 10, 0),
       updatedAt: Date.now()
@@ -264,6 +314,8 @@ window.FT = (function () {
     if (!Array.isArray(s.missions)) s.missions = [];
     if (!s.payAccounts || typeof s.payAccounts !== 'object') s.payAccounts = {};
     if (!Array.isArray(s.calendarEvents)) s.calendarEvents = seedCalendarEvents();
+    if (!Array.isArray(s.shoppingItems)) s.shoppingItems = [];
+    if (!Array.isArray(s.baeminOrders)) s.baeminOrders = [];
     return s;
   }
 
@@ -374,6 +426,10 @@ window.FT = (function () {
     if (message.type === 'file') {
       const f = message.file || {};
       return '[파일] ' + (f.name || '첨부 파일');
+    }
+    if (message.type === 'baemin') {
+      const o = baeminOrder((message.baemin || {}).orderId);
+      return '[배민] ' + (o ? o.title + ' · ' + fmtWon(baeminTotal(o)) + '원' : '공동 주문판');
     }
     if (message.type === 'sticker') {
       const st = window.getSticker && window.getSticker(message.stickerId);
@@ -554,6 +610,7 @@ window.FT = (function () {
     };
     if (payload.pay) msg.pay = payload.pay;
     if (payload.link) msg.link = payload.link;
+    if (payload.baemin) msg.baemin = payload.baemin;
     if (payload.file) {
       msg.file = payload.file;
       msg.fileData = payload.fileData || null;
@@ -576,6 +633,7 @@ window.FT = (function () {
     msg.link = null;
     msg.file = null;
     msg.fileData = null;
+    msg.baemin = null;
     Object.keys(state.pins).forEach(function (roomId) {
       if (state.pins[roomId] === messageId) delete state.pins[roomId];
     });
@@ -955,6 +1013,286 @@ window.FT = (function () {
     return (account.bank || '계좌') + ' ' + (account.number || '');
   }
 
+  /* =========================================================
+     🛒 쿠팡 공용 장바구니 · 택배 보드
+     가족이 같이 담고, 주문하고, 도착까지 확인하는 목록
+     ========================================================= */
+  function shoppingList() {
+    return (state.shoppingItems || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+  function shoppingItem(itemId) {
+    if (!itemId) return null;
+    return (state.shoppingItems || []).find(function (i) { return i.id === itemId; }) || null;
+  }
+  function shoppingByStatus(status) {
+    return shoppingList().filter(function (i) { return i.status === status; });
+  }
+  function shoppingCounts() {
+    const out = { cart: 0, ordered: 0, arrived: 0, total: 0 };
+    (state.shoppingItems || []).forEach(function (i) {
+      if (i.status === 'ordered') out.ordered++;
+      else if (i.status === 'arrived') out.arrived++;
+      else out.cart++;
+    });
+    out.total = out.cart + out.ordered + out.arrived;
+    return out;
+  }
+  function shoppingItemForMessage(messageId) {
+    if (!messageId) return null;
+    return (state.shoppingItems || []).find(function (i) { return i.messageId === messageId; }) || null;
+  }
+  function shoppingLineTotal(item) {
+    if (!item) return 0;
+    return Math.round((Number(item.price) || 0) * (Number(item.qty) || 0));
+  }
+  function cleanShipping(v) { return v === 'normal' ? 'normal' : 'rocket'; }
+
+  function addShoppingItem(opts) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const name = String(o.name || '').trim().slice(0, 40);
+    if (!name) return { ok: false, error: '품목 이름을 적어 주세요.' };
+    const qty = Math.max(1, Math.min(99, Math.round(Number(o.qty) || 1)));
+    const price = Math.max(0, Math.min(1000000, cleanAmount(o.price)));
+    let url = String(o.url || '').trim();
+    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    if (url && !/^https?:\/\/[^\s]+$/i.test(url)) return { ok: false, error: '쿠팡 링크 형식을 확인해 주세요.' };
+    if (o.messageId && shoppingItemForMessage(o.messageId)) {
+      return { ok: false, error: '이미 공용 장바구니에 담긴 상품이에요.' };
+    }
+    const item = {
+      id: uid('shop'), name: name, qty: qty, price: price, shipping: cleanShipping(o.shipping),
+      url: url, requesterId: id, status: 'in_cart', ordererId: null,
+      note: String(o.note || '').trim().slice(0, 60), messageId: o.messageId || null,
+      createdAt: Date.now(), orderedAt: null, arrivedAt: null
+    };
+    state.shoppingItems.push(item);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item };
+  }
+
+  function updateShoppingItem(itemId, patch) {
+    const item = shoppingItem(itemId);
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    const p = patch || {};
+    if (typeof p.name === 'string') {
+      const name = p.name.trim().slice(0, 40);
+      if (!name) return { ok: false, error: '품목 이름을 적어 주세요.' };
+      item.name = name;
+    }
+    if (p.qty != null) item.qty = Math.max(1, Math.min(99, Math.round(Number(p.qty) || 1)));
+    if (p.price != null) item.price = Math.max(0, Math.min(1000000, cleanAmount(p.price)));
+    if (p.shipping) item.shipping = cleanShipping(p.shipping);
+    if (typeof p.url === 'string') {
+      let url = p.url.trim();
+      if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+      item.url = /^https?:\/\/[^\s]+$/i.test(url) ? url : '';
+    }
+    if (typeof p.note === 'string') item.note = p.note.trim().slice(0, 60);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item };
+  }
+
+  function markShoppingOrdered(itemId, note) {
+    const item = shoppingItem(itemId);
+    const id = myId();
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (item.status !== 'in_cart') return { ok: false, error: '이미 주문한 품목이에요.' };
+    item.status = 'ordered';
+    item.ordererId = id;
+    item.orderedAt = Date.now();
+    if (typeof note === 'string' && note.trim()) item.note = note.trim().slice(0, 60);
+    const who = me();
+    const roomId = familyRoomId();
+    let msg = null;
+    if (roomId) {
+      msg = sendMessage(roomId, {
+        type: 'text',
+        text: '🛒 쿠팡 주문 완료 · ' + item.name + ' ×' + item.qty +
+          (who ? ' · 주문자 ' + who.name : '') + (item.note ? ' (' + item.note + ')' : '')
+      });
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item, message: msg };
+  }
+
+  function markShoppingArrived(itemId, note) {
+    const item = shoppingItem(itemId);
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    if (item.status !== 'ordered') return { ok: false, error: '주문 완료된 품목만 도착 체크할 수 있어요.' };
+    item.status = 'arrived';
+    item.arrivedAt = Date.now();
+    if (typeof note === 'string' && note.trim()) item.note = note.trim().slice(0, 60);
+    const roomId = familyRoomId();
+    let msg = null;
+    if (roomId) {
+      msg = sendMessage(roomId, { type: 'text', text: '📦 쿠팡 도착 완료 · ' + item.name + ' ×' + item.qty + ' 도착!' });
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item, message: msg };
+  }
+
+  function removeShoppingItem(itemId) {
+    const i = (state.shoppingItems || []).findIndex(function (x) { return x.id === itemId; });
+    if (i < 0) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    state.shoppingItems.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true };
+  }
+
+  /* =========================================================
+     🛵 배민 가족 공동 주문판
+     가족이 각자 메뉴를 담고, 합계를 보고, N빵으로 마무리
+     ========================================================= */
+  function baeminList() {
+    return (state.baeminOrders || []).slice().sort(function (a, b) {
+      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+      return b.createdAt - a.createdAt;
+    });
+  }
+  function baeminOrder(orderId) {
+    if (!orderId) return null;
+    return (state.baeminOrders || []).find(function (o) { return o.id === orderId; }) || null;
+  }
+  function baeminItems(order) {
+    if (!order) return [];
+    return (order.items || []).slice().sort(function (a, b) { return a.addedAt - b.addedAt; });
+  }
+  function baeminTotal(order) {
+    return baeminItems(order).reduce(function (sum, i) {
+      return sum + Math.round((Number(i.price) || 0) * (Number(i.qty) || 0));
+    }, 0);
+  }
+  function baeminMemberTotals(order) {
+    const map = {};
+    baeminItems(order).forEach(function (i) {
+      if (!map[i.memberId]) map[i.memberId] = { memberId: i.memberId, amount: 0, count: 0 };
+      map[i.memberId].amount += Math.round((Number(i.price) || 0) * (Number(i.qty) || 0));
+      map[i.memberId].count += (Number(i.qty) || 0);
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+  function baeminFor(message) {
+    if (!message || message.type !== 'baemin') return null;
+    return baeminOrder((message.baemin || {}).orderId);
+  }
+
+  function createBaeminOrder(opts) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const title = String(o.title || '').trim().slice(0, 30);
+    if (!title) return { ok: false, error: '주문판 제목을 적어 주세요.' };
+    let roomId = o.roomId;
+    if (!roomId || !getRoom(roomId)) roomId = familyRoomId();
+    if (!roomId) return { ok: false, error: '주문판을 올릴 대화방이 없어요.' };
+    const order = {
+      id: uid('bm'), title: title, store: String(o.store || '').trim().slice(0, 30),
+      note: String(o.note || '').trim().slice(0, 40),
+      roomId: roomId, createdBy: id, createdAt: Date.now(), status: 'open',
+      closedAt: null, payEntryId: null, messageId: null, items: []
+    };
+    state.baeminOrders.push(order);
+    const msg = sendMessage(roomId, { type: 'baemin', text: title, baemin: { orderId: order.id } });
+    order.messageId = msg ? msg.id : null;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, message: msg };
+  }
+
+  function addBaeminItem(orderId, opts) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    if (order.status === 'closed') return { ok: false, error: '마감된 주문판이에요.' };
+    const o = opts || {};
+    const member = state.members.find(function (m) { return m.id === o.memberId; }) || me();
+    if (!member) return { ok: false, error: '메뉴를 담을 가족을 골라 주세요.' };
+    const menu = String(o.menu || '').trim().slice(0, 30);
+    if (!menu) return { ok: false, error: '메뉴 이름을 적어 주세요.' };
+    const qty = Math.max(1, Math.min(20, Math.round(Number(o.qty) || 1)));
+    const price = Math.min(200000, cleanAmount(o.price));
+    const item = {
+      id: uid('bmi'), memberId: member.id, menu: menu,
+      option: String(o.option || '').trim().slice(0, 30), qty: qty, price: price, addedAt: Date.now()
+    };
+    order.items = order.items || [];
+    order.items.push(item);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item, order: order };
+  }
+
+  function updateBaeminItem(orderId, itemId, patch) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    if (order.status === 'closed') return { ok: false, error: '마감된 주문판이에요.' };
+    const item = (order.items || []).find(function (i) { return i.id === itemId; });
+    if (!item) return { ok: false, error: '메뉴를 찾을 수 없어요.' };
+    const p = patch || {};
+    if (typeof p.menu === 'string' && p.menu.trim()) item.menu = p.menu.trim().slice(0, 30);
+    if (typeof p.option === 'string') item.option = p.option.trim().slice(0, 30);
+    if (p.qty != null) item.qty = Math.max(1, Math.min(20, Math.round(Number(p.qty) || 1)));
+    if (p.price != null) item.price = Math.min(200000, cleanAmount(p.price));
+    if (p.memberId && state.members.some(function (m) { return m.id === p.memberId; })) item.memberId = p.memberId;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item, order: order };
+  }
+
+  function removeBaeminItem(orderId, itemId) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    if (order.status === 'closed') return { ok: false, error: '마감된 주문판이에요.' };
+    const i = (order.items || []).findIndex(function (x) { return x.id === itemId; });
+    if (i < 0) return { ok: false, error: '메뉴를 찾을 수 없어요.' };
+    order.items.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order };
+  }
+
+  function closeBaeminOrder(orderId) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    if (order.status === 'closed') return { ok: false, error: '이미 주문을 마감했어요.' };
+    if (!myId()) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const total = baeminTotal(order);
+    if (total < 100) return { ok: false, error: '메뉴를 하나 이상 담아 주세요.' };
+    const ids = [];
+    baeminItems(order).forEach(function (i) {
+      if (i.memberId && ids.indexOf(i.memberId) < 0) ids.push(i.memberId);
+    });
+    const participantIds = ids.length >= 2 ? ids : state.members.map(function (m) { return m.id; });
+    const res = createSplit({
+      total: total, participantIds: participantIds,
+      memo: order.title + ' N빵', roomId: order.roomId
+    });
+    if (!res.ok) return res;
+    order.status = 'closed';
+    order.closedAt = Date.now();
+    order.payEntryId = res.entry.id;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, entry: res.entry, total: total, participants: participantIds.length };
+  }
+
   /* ---------------- 공유(링크·파일) 모아보기 ---------------- */
   function linksOf() {
     return state.messages
@@ -1183,6 +1521,8 @@ window.FT = (function () {
       missions: state.missions,
       payAccounts: state.payAccounts,
       calendarEvents: state.calendarEvents,
+      shoppingItems: state.shoppingItems,
+      baeminOrders: state.baeminOrders,
       createdAt: state.createdAt,
       rev: state.rev
     };
@@ -1200,6 +1540,8 @@ window.FT = (function () {
     if (Array.isArray(meta.missions)) state.missions = meta.missions;
     if (meta.payAccounts) state.payAccounts = meta.payAccounts;
     if (Array.isArray(meta.calendarEvents)) state.calendarEvents = meta.calendarEvents;
+    if (Array.isArray(meta.shoppingItems)) state.shoppingItems = meta.shoppingItems;
+    if (Array.isArray(meta.baeminOrders)) state.baeminOrders = meta.baeminOrders;
     if (Array.isArray(payload.messages)) {
       const byId = new Map();
       payload.messages.forEach(function (m) { byId.set(m.id, m); });
@@ -1237,6 +1579,8 @@ window.FT = (function () {
         if (Array.isArray(loaded.meta.missions)) state.missions = loaded.meta.missions;
         if (loaded.meta.payAccounts) state.payAccounts = loaded.meta.payAccounts;
         if (Array.isArray(loaded.meta.calendarEvents)) state.calendarEvents = loaded.meta.calendarEvents;
+        if (Array.isArray(loaded.meta.shoppingItems)) state.shoppingItems = loaded.meta.shoppingItems;
+        if (Array.isArray(loaded.meta.baeminOrders)) state.baeminOrders = loaded.meta.baeminOrders;
         if (loaded.messages && loaded.messages.length) state.messages = loaded.messages;
         safeSet(localStorage, STATE_KEY, JSON.stringify(state));
       }
@@ -1344,6 +1688,31 @@ window.FT = (function () {
     fmtWon: fmtWon,
     fmtBytes: fmtBytes,
     detectLink: detectLink,
+    coupangLink: coupangLink,
+    // 쿠팡 공용 장바구니 · 택배 보드
+    shoppingList: shoppingList,
+    shoppingItem: shoppingItem,
+    shoppingByStatus: shoppingByStatus,
+    shoppingCounts: shoppingCounts,
+    shoppingItemForMessage: shoppingItemForMessage,
+    shoppingLineTotal: shoppingLineTotal,
+    addShoppingItem: addShoppingItem,
+    updateShoppingItem: updateShoppingItem,
+    markShoppingOrdered: markShoppingOrdered,
+    markShoppingArrived: markShoppingArrived,
+    removeShoppingItem: removeShoppingItem,
+    // 배민 가족 공동 주문판
+    baeminList: baeminList,
+    baeminOrder: baeminOrder,
+    baeminItems: baeminItems,
+    baeminTotal: baeminTotal,
+    baeminMemberTotals: baeminMemberTotals,
+    baeminFor: baeminFor,
+    createBaeminOrder: createBaeminOrder,
+    addBaeminItem: addBaeminItem,
+    updateBaeminItem: updateBaeminItem,
+    removeBaeminItem: removeBaeminItem,
+    closeBaeminOrder: closeBaeminOrder,
     // 액션
     joinFamily: joinFamily,
     updateProfile: updateProfile,

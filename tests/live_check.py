@@ -222,6 +222,89 @@ def main():
         page.screenshot(path=os.path.join(SHOTS, "09-live-calendar.png"))
         print("saved 09-live-calendar.png", flush=True)
 
+        # =====================================================
+        # 🛒 쿠팡 공용 장바구니 · 🛵 배민 가족 공동 주문판 (라이브)
+        # =====================================================
+        page.click('.tab[data-tab="family"]')
+        page.wait_for_timeout(500)
+        check("라이브 헤더 🛒 쿠팡·배민 버튼", page.is_visible(".shopbtn"),
+              page.inner_text(".shopbtn").replace("\n", " "))
+        check("라이브 배지 담긴 품목/진행 주문", "/" in page.inner_text(".shopbtn__badge"),
+              page.inner_text(".shopbtn__badge"))
+        page.click(".shopbtn")
+        page.wait_for_timeout(900)
+        check("라이브 1탭 쿠팡 공용 장바구니",
+              page.is_visible(".shop-view") and "쿠팡 장바구니" in page.inner_text(".shop-seg"),
+              page.inner_text(".appbar__title"))
+        check("라이브 쿠팡 열기 링크",
+              page.get_attribute(".shop-open", "href") == "https://www.coupang.com/",
+              page.get_attribute(".shop-open", "href"))
+        check("라이브 장바구니·택배 보드 품목",
+              page.eval_on_selector_all(".shop-item", "e => e.length") >= 3,
+              "%d개" % page.eval_on_selector_all(".shop-item", "e => e.length"))
+        page.wait_for_timeout(2400)
+        page.screenshot(path=os.path.join(SHOTS, "10-live-coupang-cart.png"))
+        print("saved 10-live-coupang-cart.png", flush=True)
+
+        # 톡의 쿠팡 링크 → 원탭 담기
+        page.click('.tab[data-tab="chats"]')
+        page.wait_for_timeout(450)
+        page.click(".chat-row")
+        page.wait_for_selector(".chat.is-open", timeout=8000)
+        page.wait_for_timeout(1000)
+        cmsg = page.locator("#messages .msg", has_text="밀가루 다 떨어졌어").last
+        cmsg.scroll_into_view_if_needed()
+        cbtn = cmsg.locator(".msg-shop")
+        check("라이브 쿠팡 링크 말풍선 원탭 버튼", cbtn.count() == 1, cbtn.inner_text() if cbtn.count() else "")
+        if cbtn.count():
+            cbtn.click()
+            page.wait_for_timeout(900)
+        check("라이브 원탭 담기 → 장바구니 담김",
+              cbtn.count() == 1 and "장바구니 담김" in cbtn.inner_text(),
+              cbtn.inner_text() if cbtn.count() else "")
+
+        # 배민 주문판
+        page.click("#chat-back")
+        page.wait_for_timeout(500)
+        page.click(".shopbtn")
+        page.wait_for_timeout(500)
+        page.click('[data-act="shop-section"][data-id="baemin"]')
+        page.wait_for_timeout(600)
+        check("라이브 배민 주문판 탭", "배민 주문판" in page.inner_text(".shop-seg"))
+        check("라이브 시드 주문판", page.eval_on_selector_all(".bm-row", "e => e.length") >= 1,
+              "%d개" % page.eval_on_selector_all(".bm-row", "e => e.length"))
+        order_id = page.evaluate("() => (FT.baeminList()[0] || {}).id")
+        page.click('[data-act="open-baemin"]')
+        page.wait_for_timeout(900)
+        check("라이브 주문판 시트·총합계",
+              page.is_visible("#baemin-sheet") and "25,500" in page.inner_text(".bm-total"),
+              page.inner_text(".bm-total").replace("\n", " "))
+        before_total = page.evaluate("(id) => FT.baeminTotal(FT.baeminOrder(id))", order_id)
+        page.click('[data-bm-member="m_dad"]')
+        page.wait_for_timeout(300)
+        page.fill("#bm-menu", "간장 치킨")
+        page.fill("#bm-option", "1마리")
+        page.fill("#bm-qty", "1")
+        page.fill("#bm-price", "21000")
+        page.wait_for_timeout(200)
+        page.click('[data-act="bm-add"]')
+        page.wait_for_timeout(900)
+        after_total = page.evaluate("(id) => FT.baeminTotal(FT.baeminOrder(id))", order_id)
+        check("라이브 가족 메뉴 담기 → 합계 반영", after_total == before_total + 21000,
+              "%s → %s" % (before_total, after_total))
+        check("라이브 메뉴 요약표·가족 소계",
+              page.eval_on_selector_all(".bm-table tbody tr", "e => e.length") >= 3 and
+              page.eval_on_selector_all(".bm-group", "e => e.length") >= 3)
+        check("라이브 배민 앱 열기 버튼",
+              page.locator('[data-act="open-baemin-app"]').count() == 1 and
+              page.locator('[data-act="open-baemin-app"]').get_attribute("data-fallback") == "https://www.baemin.com/")
+        page.evaluate("() => { const s = document.querySelector('#baemin-body'); if (s) s.scrollTop = 0; }")
+        page.wait_for_timeout(2400)
+        page.screenshot(path=os.path.join(SHOTS, "11-live-baemin-order.png"))
+        print("saved 11-live-baemin-order.png", flush=True)
+        page.click('#baemin-sheet [data-close-sheet]')
+        page.wait_for_timeout(500)
+
         # PWA: manifest / 서비스 워커 / 아이콘
         manifest = page.evaluate("""async () => {
             const href = document.querySelector('link[rel=manifest]').href;

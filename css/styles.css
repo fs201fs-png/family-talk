@@ -1764,3 +1764,249 @@ ul { margin: 0; padding: 0; list-style: none; }
   width: 22px; height: 22px; border-radius: 50%;
   background: #F4F5F7; color: #9AA1AA; font-size: 10px; font-weight: 800;
 }
+
+/* =========================================================
+   🛒 쿠팡·배민 바로가기 (상단 헤더 버튼 · 뷰)
+   ========================================================= */
+.appbar__titles { min-width: 0; overflow: hidden; }
+.appbar__title { white-space: nowrap; }
+.appbar__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.shopbtn {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 34px; padding: 0 8px 0 8px;
+  border-radius: 999px;
+  background: #FFF7D6; border: 1px solid #F4E39A; color: #6B5310;
+  font-size: 10.5px; font-weight: 800; white-space: nowrap;
+  transition: transform .1s, background .15s;
+}
+.shopbtn:active { transform: scale(.96); background: #FFF1B8; }
+.shopbtn__emoji { font-size: 13px; line-height: 1; }
+.shopbtn__badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 17px; padding: 0 4px; border-radius: 999px;
+  background: #E5484D; color: #fff; font-size: 9px; font-style: normal; font-weight: 800;
+}
+@media (max-width: 359px) { .shopbtn__label { display: none; } }
+
+.shop-view { padding: 12px 14px 30px; }
+
+.shop-seg { display: flex; gap: 6px; padding: 4px; background: #F4F5F7; border-radius: 14px; }
+.shop-seg__btn {
+  flex: 1; min-width: 0;
+  height: 36px; border-radius: 11px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 11.5px; font-weight: 800; color: #7A828C; white-space: nowrap;
+}
+.shop-seg__btn b {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: #E3E6EA; color: #6A727C; font-size: 9.5px;
+}
+.shop-seg__btn.is-active { background: #fff; color: #3C1E1E; box-shadow: 0 1px 4px rgba(20, 30, 45, .1); }
+.shop-seg__btn.is-active b { background: var(--yellow); color: #3C1E1E; }
+
+.shop-hero {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 13px 14px; border-radius: 16px;
+  background: linear-gradient(135deg, #FFF8D6, #FFFDF4);
+  border: 1px solid #F6EAAE;
+}
+.shop-hero__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.shop-hero__text b { font-size: 13.5px; font-weight: 800; color: #3C1E1E; }
+.shop-hero__text span { font-size: 10.5px; color: #8B7B45; font-weight: 600; }
+.shop-open {
+  flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px;
+  background: #3C1E1E; color: var(--yellow);
+  font-size: 11px; font-weight: 800;
+  display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap;
+}
+.shop-open.is-baemin { background: #1F8A5B; color: #fff; }
+
+.shop-stats { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.shop-stat {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 9px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; background: #F4F5F7; color: #6C757F;
+}
+.shop-stat b { font-size: 11px; font-weight: 900; }
+.shop-stat.is-cart b { color: #2F6BB5; }
+.shop-stat.is-ordered b { color: #C57A0A; }
+.shop-stat.is-arrived b { color: #0E8A5F; }
+.shop-add { margin-left: auto; flex: 0 0 auto; height: 30px; }
+
+.shop-empty {
+  margin: 4px 0 0; padding: 16px 12px; border-radius: 14px;
+  background: #FAFBFC; border: 1px dashed #DDE3E9;
+  color: #98A0AA; font-size: 11.5px; line-height: 1.6; text-align: center;
+}
+.shop-list { display: flex; flex-direction: column; gap: 8px; }
+.shop-item {
+  padding: 11px 12px; border-radius: 15px;
+  background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-card);
+}
+.shop-item.is-arrived { background: #F7FCF9; }
+.shop-item__top { display: flex; align-items: center; gap: 6px; }
+.shop-ship {
+  font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: #EAF2FF; color: #2F5B9D;
+}
+.shop-ship.is-normal { background: #F2F3F5; color: #6C757F; }
+.shop-state {
+  margin-left: auto; font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: #F4F5F7; color: #7A828C;
+}
+.shop-state.is-ordered { background: #FFF3D6; color: #B0730A; }
+.shop-state.is-arrived { background: #E4F5EC; color: #0E8A5F; }
+.shop-item__name { display: block; margin-top: 5px; font-size: 13.5px; font-weight: 800; color: #26292E; }
+.shop-item__meta { margin-top: 3px; font-size: 10.5px; color: #7F8790; font-weight: 600; }
+.shop-item__meta b { color: #3C1E1E; font-weight: 800; }
+.shop-item__note { margin-top: 2px; font-size: 10px; color: #A0842C; font-weight: 700; }
+.shop-item__acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.shop-act {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 27px; padding: 0 9px; border-radius: 9px;
+  background: #F4F5F7; color: #5C6672;
+  font-size: 10.5px; font-weight: 800; text-decoration: none; white-space: nowrap;
+}
+.shop-act.is-primary { background: var(--yellow); color: #3C1E1E; }
+.shop-act.is-done { background: #EAF7EF; color: #0E8A5F; }
+.shop-act.is-del { margin-left: auto; width: 27px; padding: 0; color: #A6ABB2; background: #FAFBFC; }
+
+.shop-row2 { display: grid; grid-template-columns: 1fr 1.45fr; gap: 8px; }
+.shop-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.shop-field span { font-size: 10.5px; font-weight: 800; color: #8B9098; }
+.shop-field .pay-input { margin-bottom: 0; }
+
+/* ---------- 배민 주문판 목록 ---------- */
+.bm-list { display: flex; flex-direction: column; gap: 9px; margin-top: 4px; }
+.bm-row {
+  padding: 12px 13px; border-radius: 16px;
+  background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-card);
+}
+.bm-row.is-closed { background: #FAFBFC; }
+.bm-row__head { display: flex; align-items: center; gap: 8px; }
+.bm-row__head b {
+  font-size: 14px; font-weight: 800; color: #26292E;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bm-state {
+  flex: 0 0 auto; margin-left: auto;
+  font-size: 9.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  background: #FFF3D6; color: #B0730A;
+}
+.bm-state.is-closed { background: #EEF1F4; color: #77808A; }
+.bm-row__store { margin-top: 3px; font-size: 11px; color: #7F8790; font-weight: 600; }
+.bm-row__note { margin-top: 2px; font-size: 10.5px; color: #A0842C; font-weight: 700; }
+.bm-row__sum { display: flex; align-items: baseline; gap: 7px; margin-top: 8px; }
+.bm-row__sum b { font-size: 16px; font-weight: 900; color: #3C1E1E; }
+.bm-row__sum span { font-size: 10px; color: #98A0AA; font-weight: 600; }
+.bm-row__open { margin-top: 9px; width: 100%; }
+
+/* ---------- 배민 주문판 시트 ---------- */
+.bm-sheet { display: flex; flex-direction: column; }
+.bm-head { display: flex; align-items: flex-start; gap: 8px; }
+.bm-head > div { flex: 1; min-width: 0; }
+.bm-head b { font-size: 15px; font-weight: 900; color: #26292E; }
+.bm-head p { margin-top: 2px; font-size: 11px; color: #8B9098; font-weight: 600; line-height: 1.45; }
+.bm-note { margin-top: 6px; font-size: 11px; font-weight: 700; color: #A0842C; }
+.bm-total {
+  margin-top: 10px; padding: 12px 13px; border-radius: 15px;
+  background: #FFF9DA; border: 1px solid #F4E39A;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.bm-total > span:first-child { font-size: 10.5px; font-weight: 800; color: #8B7B45; }
+.bm-total b { font-size: 23px; font-weight: 900; color: #3C1E1E; letter-spacing: -.02em; }
+.bm-total b em { font-size: 12px; font-weight: 800; margin-left: 2px; font-style: normal; }
+.bm-total__sub { font-size: 10px; color: #8B7B45; font-weight: 700; }
+.bm-groups { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+.bm-group { border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px; background: #fff; }
+.bm-group__head { display: flex; align-items: center; gap: 6px; }
+.bm-group__head b { font-size: 12px; font-weight: 800; }
+.bm-group__head span { margin-left: auto; font-size: 11px; font-weight: 800; color: #C57A0A; }
+.bm-items { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.bm-items li { display: flex; align-items: center; gap: 6px; }
+.bm-item__body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.bm-item__body b { font-size: 12px; font-weight: 700; }
+.bm-item__body em { font-style: normal; font-size: 9.5px; color: #8B9098; }
+.bm-item__body span { font-size: 9.5px; color: #A6ABB2; margin-left: auto; }
+.bm-item__acts { display: flex; gap: 3px; flex: 0 0 auto; }
+.bm-item__acts button {
+  height: 22px; padding: 0 6px; border-radius: 7px;
+  background: #F4F5F7; color: #6C757F; font-size: 9.5px; font-weight: 800;
+}
+.bm-item__acts .bm-del { width: 22px; padding: 0; }
+.bm-table { width: 100%; border-collapse: collapse; font-size: 10.5px; table-layout: fixed; }
+.bm-table th {
+  text-align: left; color: #98A0AA; font-size: 9.5px; font-weight: 800;
+  padding: 5px 6px; border-bottom: 1px solid var(--line);
+}
+.bm-table th:nth-child(2), .bm-table td:nth-child(2) { width: 42px; text-align: right; }
+.bm-table th:nth-child(3), .bm-table td:nth-child(3) { width: 74px; text-align: right; }
+.bm-table td {
+  padding: 5px 6px; border-bottom: 1px solid #F4F5F7; color: #3D4148; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bm-table tfoot td { border-bottom: 0; padding-top: 8px; font-weight: 900; color: #3C1E1E; }
+.bm-table__empty { text-align: center !important; color: #A6ABB2 !important; font-weight: 600; }
+.bm-form { margin-top: 4px; }
+.bm-live { margin: 2px 0 8px; font-size: 10.5px; color: #8B9098; font-weight: 700; }
+.bm-live b { color: #3C1E1E; font-weight: 900; }
+.bm-actions { display: flex; gap: 7px; margin-top: 14px; }
+.bm-actions .btn { flex: 1; height: 46px; font-size: 12.5px; }
+.bm-closed {
+  margin-top: 12px; padding: 10px 12px; border-radius: 12px;
+  background: #EAF7EF; color: #0E8A5F; font-size: 11px; font-weight: 800; text-align: center;
+}
+
+/* ---------- 톡 말풍선: 쿠팡 담기 버튼 · 배민 카드 ---------- */
+.msg-shop {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin-top: 5px; height: 28px; padding: 0 10px;
+  border-radius: 999px; background: #FFF3D6; color: #9A6A00;
+  font-size: 10.5px; font-weight: 800; border: 1px solid #F2DFA8;
+}
+.msg-shop:active { transform: scale(.96); }
+.msg-shop.is-done { background: #EAF7EF; color: #0E8A5F; border-color: #CBEBD9; }
+
+.bubble--baemin {
+  padding: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  white-space: normal;
+  line-height: 1.4;
+}
+.msg--baemin .msg__body { max-width: 82%; }
+.bm-card {
+  width: 100%; min-width: 206px;
+  border-radius: 15px; overflow: hidden;
+  background: #fff; border: 1px solid #BFE6D3;
+  box-shadow: 0 3px 12px rgba(20, 90, 60, .12);
+  text-align: left; padding: 0 0 10px;
+}
+.bm-card__head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 9px 11px 7px;
+  font-size: 11px; font-weight: 900; color: #1F7A55;
+  background: #F1FAF5; border-bottom: 1px solid #DFF1E7;
+}
+.bm-card__title { display: block; padding: 9px 11px 0; font-size: 14px; font-weight: 900; color: #26292E; }
+.bm-card__store { padding: 2px 11px 0; font-size: 10.5px; color: #7F8790; font-weight: 600; }
+.bm-card__memo { padding: 2px 11px 0; font-size: 10px; color: #A0842C; font-weight: 700; }
+.bm-card__total {
+  display: flex; align-items: baseline; gap: 3px;
+  padding: 8px 11px 0; font-size: 20px; font-weight: 900; color: #3C1E1E;
+}
+.bm-card__total span { font-size: 11px; font-weight: 800; }
+.bm-card__total em { margin-left: auto; font-style: normal; font-size: 9.5px; color: #98A0AA; font-weight: 700; }
+.bm-card__people { padding: 6px 11px 0; display: flex; flex-direction: column; gap: 3px; }
+.bm-card__people li { display: flex; font-size: 10.5px; color: #6C757F; font-weight: 600; }
+.bm-card__people li b { margin-left: auto; color: #3D4148; font-weight: 800; }
+.bm-card__open {
+  display: block; width: calc(100% - 22px); margin: 9px 11px 0; height: 33px;
+  border-radius: 10px; background: #1F8A5B; color: #fff; font-size: 11.5px; font-weight: 800;
+}
+.bm-card.is-void { padding-bottom: 10px; }
+
+.action-emoji { width: 20px; text-align: center; font-size: 15px; line-height: 1; }
