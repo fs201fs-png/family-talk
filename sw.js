@@ -1,5 +1,5 @@
 /* 가족톡 서비스 워커 — 홈 화면 설치 + 오프라인에서도 대화 기록 열람 */
-const CACHE = 'family-talk-v6';
+const CACHE = 'family-talk-v7';
 const CORE = [
   './',
   './index.html',

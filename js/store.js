@@ -10,7 +10,7 @@ window.FT = (function () {
   const STATE_KEY = 'familytalk.state.v1';
   const SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.3.1';
+  const APP_VERSION = '1.4.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -21,8 +21,10 @@ window.FT = (function () {
   let listeners = new Set();
   let typingListeners = new Set();
   let remote = null;           // firebase 어댑터 (MODE='firebase'일 때)
+  let remoteReady = false;     // 가족 문서를 한 번 읽어 반영을 마쳤는지
   let remoteNotice = '';
   let lastSaveError = 0;
+  const fileCache = Object.create(null);   // 내려받기용으로 조립한 파일(메모리에만, 저장 안 함)
 
   /* firebase(라이브) 모드에서는 예시(시드) 데이터를 넣지 않는다 — 실제 가족이 빈 방에서 시작 */
   function isFirebaseMode() {
@@ -491,6 +493,10 @@ window.FT = (function () {
     role = String(role || '').trim();
 
     if (!code) return { ok: false, error: '가족 초대코드를 입력해 주세요.' };
+    // 가족 문서를 읽기 전에 입장하면 로컬(예시) 데이터가 가족방에 덮어써질 수 있다
+    if (isFirebaseMode() && remote && !remoteReady) {
+      return { ok: false, error: '가족방에 연결하는 중이에요. 잠시 후 다시 시도해 주세요.' };
+    }
     if (!name) return { ok: false, error: '내 이름을 입력해 주세요.' };
     if (!role) return { ok: false, error: '내 역할을 선택해 주세요.' };
     if (code !== String(state.inviteCode)) {
@@ -653,6 +659,7 @@ window.FT = (function () {
   function deleteMessage(messageId) {
     const msg = state.messages.find(function (m) { return m.id === messageId; });
     if (!msg) return false;
+    delete fileCache[messageId];
     msg.deleted = true;
     msg.text = '';
     msg.image = null;
@@ -670,6 +677,77 @@ window.FT = (function () {
     if (remote) remote.deleteMessage(messageId).catch(function () {});
     return true;
   }
+
+  /* =========================================================
+     📎 파일 전송 — firebase 모드에서는 최대 10MB
+     500KB 이하는 메시지 문서에 바로(fileData), 그보다 크면
+     450KB 단위 청크(messages/{id}_cNNN, kind:'chunk')로 나눠 저장하고
+     내려받을 때 parentId로 모아 원본 DataURL로 조립한다.
+     (Firestore 보안 규칙 변경 없이 동작하도록 messages 컬렉션 안에 보관)
+     ========================================================= */
+  const FILE_LIMIT_DEMO = 2 * 1024 * 1024;
+  const FILE_LIMIT_FIREBASE = 10 * 1024 * 1024;
+  const FILE_INLINE_MAX = 500 * 1024;      // 이하는 메시지 문서에 바로
+  const FILE_CHUNK_CHARS = 450 * 1024;     // base64 문자열 450KB 단위
+
+  function fileLimitBytes() { return isFirebaseMode() ? FILE_LIMIT_FIREBASE : FILE_LIMIT_DEMO; }
+  function fileLimitError() {
+    return isFirebaseMode() ? '파일은 10MB 이하만 보낼 수 있어요.' : '파일은 2MB 이하만 보낼 수 있어요.';
+  }
+  function splitFileData(dataUrl, size) {
+    const s = String(dataUrl || '');
+    const step = Math.max(1024, Math.round(Number(size) || FILE_CHUNK_CHARS));
+    const out = [];
+    for (let i = 0; i < s.length; i += step) out.push(s.slice(i, i + step));
+    return out.length ? out : [''];
+  }
+  function joinFileData(chunks) { return (chunks || []).join(''); }
+
+  async function sendFile(roomId, opts) {
+    const o = opts || {};
+    const name = String(o.name || '').slice(0, 80) || '파일';
+    const size = Math.max(0, Number(o.size) || 0);
+    const mime = String(o.mime || 'application/octet-stream');
+    const dataUrl = String(o.dataUrl || '');
+    if (!dataUrl) return { ok: false, error: '파일을 읽지 못했어요.' };
+    if (size > fileLimitBytes()) return { ok: false, error: fileLimitError() };
+
+    // 로컬 저장(localStorage)·데모 탭 동기화까지 고려해 청크는 firebase 실연결에서만 쓴다
+    const chunked = isFirebaseMode() && !!remote && size > FILE_INLINE_MAX;
+    const chunks = chunked ? splitFileData(dataUrl, FILE_CHUNK_CHARS) : null;
+    const file = { name: name, size: size, mime: mime, chunked: chunked };
+    if (chunked) file.chunks = chunks.length;
+
+    const msg = sendMessage(roomId, {
+      type: 'file', text: name, file: file, fileData: chunked ? null : dataUrl
+    });
+    if (!msg) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+
+    if (chunked) {
+      try {
+        await remote.addFileChunks(msg.id, chunks, msg.createdAt);
+      } catch (err) {
+        console.warn('[가족톡] 파일 청크 업로드 실패', err && err.message);
+        return { ok: false, error: '파일을 올리지 못했어요. 잠시 후 다시 시도해 주세요.', message: msg };
+      }
+    }
+    return { ok: true, message: msg, chunked: chunked, chunks: chunked ? chunks.length : 1 };
+  }
+
+  /* 내려받기·미리보기용 DataURL — 청크 파일은 처음 요청할 때 모아서 조립한다 */
+  async function fileDataOf(messageId) {
+    if (fileCache[messageId]) return fileCache[messageId];
+    const msg = state.messages.find(function (m) { return m.id === messageId; });
+    if (!msg) return null;
+    if (msg.fileData) { fileCache[messageId] = msg.fileData; return msg.fileData; }
+    if (!remote || !msg.file || !msg.file.chunked) return null;
+    const chunks = await remote.getFileChunks(messageId);
+    if (!chunks.length) return null;
+    const dataUrl = joinFileData(chunks);
+    fileCache[messageId] = dataUrl;
+    return dataUrl;
+  }
+  function fileReady(messageId) { return !!fileCache[messageId]; }
 
   function pinMessage(roomId, messageId) {
     state.pins[roomId] = messageId;
@@ -1673,6 +1751,7 @@ window.FT = (function () {
         safeSet(localStorage, STATE_KEY, JSON.stringify(state));
       }
       remote.onChange(function (payload) { applyRemote(payload); });
+      remoteReady = true;
       remoteNotice = '';
     } catch (err) {
       console.warn('[가족톡] Firebase 연결 실패 — 데모 모드로 계속합니다.', err && err.message);
@@ -1731,6 +1810,8 @@ window.FT = (function () {
     onTyping: onTyping,
     get state() { return state; },
     mode: function () { return remote ? 'firebase' : 'demo'; },
+    // 준비 완료(데모는 항상 true, firebase는 가족 문서를 읽어 반영한 뒤 true)
+    ready: function () { return remote ? remoteReady : true; },
     remoteNotice: function () { return remoteNotice; },
     tabId: function () { return tabId; },
     // 세션
@@ -1820,6 +1901,14 @@ window.FT = (function () {
     travelCourseOfMessage: travelCourseOfMessage,
     sendTravel: sendTravel,
     familyRoomId: familyRoomId,
+    // 파일(10MB · 청크 분할)
+    fileLimitBytes: fileLimitBytes,
+    fileLimitError: fileLimitError,
+    splitFileData: splitFileData,
+    joinFileData: joinFileData,
+    sendFile: sendFile,
+    fileDataOf: fileDataOf,
+    fileReady: fileReady,
     // 액션
     joinFamily: joinFamily,
     updateProfile: updateProfile,

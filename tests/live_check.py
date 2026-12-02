@@ -173,7 +173,8 @@ def new_context(browser, tag, scale=1):
 def wait_ready(page, timeout=60000):
     """앱이 Firebase에 붙어(또는 폴백 경고가 떠) 초기화를 마칠 때까지 기다린다."""
     page.wait_for_function(
-        "() => window.FT && FT.state && (FT.mode() === 'firebase' || !!FT.remoteNotice())",
+        "() => window.FT && FT.state && (FT.ready ? FT.ready() : true) && "
+        "(FT.mode() === 'firebase' || !!FT.remoteNotice())",
         timeout=timeout)
 
 
@@ -696,11 +697,11 @@ def main():
         check("서비스 워커 등록", (sw.get("count") or 0) >= 1, "%s개" % sw.get("count"))
         check("서비스 워커 활성", sw["active"] == URL + "sw.js", sw["active"])
         check("SW 범위 = /family-talk/", sw["scope"] == URL, sw["scope"])
-        check("SW 캐시 버전 family-talk-v6", "family-talk-v6" in (sw["cached"] or []), sw["cached"])
+        check("SW 캐시 버전 family-talk-v7", "family-talk-v7" in (sw["cached"] or []), sw["cached"])
 
         cache_state = page.evaluate("""async () => {
             const names = await caches.keys();
-            const name = names.includes('family-talk-v6') ? 'family-talk-v6' : names[0];
+            const name = names.includes('family-talk-v7') ? 'family-talk-v7' : names[0];
             const c = await caches.open(name);
             const keys = await c.keys();
             const wanted = ['index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/stickers.js',

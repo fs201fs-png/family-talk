@@ -1636,6 +1636,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   text-decoration: none; color: inherit;
 }
 .file-card.is-void { opacity: .65; }
+button.file-card, button.share-row { font: inherit; text-align: left; cursor: pointer; }
 .file-card__badge {
   flex: 0 0 auto; min-width: 38px; height: 38px; padding: 0 5px;
   border-radius: 10px; background: #EEF3FA; color: #3B5C86;

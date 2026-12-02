@@ -87,6 +87,11 @@ export async function createFirebaseSync(config, initial) {
   }
 
   /* ---- 읽기 ---- */
+  function realMessages(docs) {
+    // 파일 청크(kind:'chunk')는 메시지 목록·대화에 넣지 않는다
+    return docs.map(function (d) { return d.data(); }).filter(function (m) { return m && m.kind !== 'chunk'; });
+  }
+
   async function load() {
     const snap = await dbMod.getDoc(familyRef);
     const list = await dbMod.getDocs(
@@ -94,7 +99,7 @@ export async function createFirebaseSync(config, initial) {
     );
     return {
       meta: snap.exists() ? snap.data() : meta,
-      messages: list.docs.map(function (d) { return d.data(); })
+      messages: realMessages(list.docs)
     };
   }
 
@@ -124,7 +129,7 @@ export async function createFirebaseSync(config, initial) {
     dbMod.onSnapshot(
       dbMod.query(messagesRef, dbMod.orderBy('createdAt', 'asc'), dbMod.limit(500)),
       function (snap) {
-        latestMessages = snap.docs.map(function (d) { return d.data(); });
+        latestMessages = realMessages(snap.docs);
         ready.messages = true;
         fire();
       },
@@ -181,10 +186,52 @@ export async function createFirebaseSync(config, initial) {
   }
 
   async function deleteMessage(messageId) {
+    await deleteFileChunks(messageId);
     await dbMod.updateDoc(
       dbMod.doc(messagesRef, messageId),
       { deleted: true, text: '', image: null, stickerId: null, baemin: null, travel: null, link: null, file: null }
     );
+  }
+
+  /* ---- 10MB 파일: 450KB 단위 청크로 나눠 messages/{id}_cNNN 문서로 저장 ----
+     Firestore 보안 규칙(families/{familyId}/messages/{messageId}) 안에서 그대로 동작한다. */
+  const CHUNK_BATCH = 8;   // 한 번에 보내는 문서 수 (8 × 450KB ≈ 3.6MB)
+
+  async function chunkDocs(parentId) {
+    const snap = await dbMod.getDocs(dbMod.query(messagesRef, dbMod.where('parentId', '==', parentId)));
+    return snap.docs.filter(function (d) { return (d.data() || {}).kind === 'chunk'; });
+  }
+
+  async function addFileChunks(parentId, chunks, createdAt) {
+    const base = Number(createdAt) || Date.now();
+    for (let start = 0; start < chunks.length; start += CHUNK_BATCH) {
+      const batch = dbMod.writeBatch(db);
+      chunks.slice(start, start + CHUNK_BATCH).forEach(function (data, k) {
+        const idx = start + k;
+        batch.set(dbMod.doc(messagesRef, parentId + '_c' + String(idx).padStart(3, '0')), {
+          kind: 'chunk', parentId: parentId, idx: idx, data: data, createdAt: base + idx
+        });
+      });
+      await batch.commit();
+    }
+    return chunks.length;
+  }
+
+  async function getFileChunks(parentId) {
+    const docs = await chunkDocs(parentId);
+    return docs.map(function (d) { return d.data(); })
+      .sort(function (a, b) { return a.idx - b.idx; })
+      .map(function (d) { return d.data; });
+  }
+
+  async function deleteFileChunks(parentId) {
+    const docs = await chunkDocs(parentId);
+    for (let start = 0; start < docs.length; start += CHUNK_BATCH) {
+      const batch = dbMod.writeBatch(db);
+      docs.slice(start, start + CHUNK_BATCH).forEach(function (d) { batch.delete(d.ref); });
+      await batch.commit();
+    }
+    return docs.length;
   }
 
   return {
@@ -195,6 +242,9 @@ export async function createFirebaseSync(config, initial) {
     saveMember: saveMember,
     addMessage: addMessage,
     markRead: markRead,
-    deleteMessage: deleteMessage
+    deleteMessage: deleteMessage,
+    addFileChunks: addFileChunks,
+    getFileChunks: getFileChunks,
+    deleteFileChunks: deleteFileChunks
   };
 }

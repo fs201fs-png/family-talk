@@ -359,7 +359,13 @@
       '<span class="share-row__body"><b>' + esc(f.name || '파일') + '</b>' +
       '<em>' + esc(FT.fmtBytes(f.size)) + ' · ' + esc(who) + ' · ' + esc(when) + '</em></span>' +
       '<span class="share-row__ico">' + ICON.download + '</span>';
-    if (!m.fileData) return '<li><div class="share-row is-void">' + inner + '</div></li>';
+    if (!m.fileData) {
+      if (f.chunked) {
+        return '<li><button type="button" class="share-row" data-file-id="' + esc(m.id) + '" data-file-name="' +
+          esc(f.name || 'family-file') + '" data-file-size="' + (Number(f.size) || 0) + '">' + inner + '</button></li>';
+      }
+      return '<li><div class="share-row is-void">' + inner + '</div></li>';
+    }
     return '<li><a class="share-row" href="' + esc(m.fileData) + '" download="' + esc(f.name || 'family-file') + '">' + inner + '</a></li>';
   }
 
@@ -892,9 +898,15 @@
     const ext = ((f.name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 5);
     const head = '<span class="file-card__badge">' + esc(ext) + '</span>' +
       '<div class="file-card__body"><b>' + esc(f.name || '파일') + '</b>' +
-      '<p>' + esc(FT.fmtBytes(f.size)) + ' · ' + esc((f.mime || '파일').split('/').pop()) + '</p></div>' +
+      '<p>' + esc(FT.fmtBytes(f.size)) + ' · ' + esc((f.mime || '파일').split('/').pop()) +
+      (f.chunked && f.chunks ? ' · ' + f.chunks + '조각' : '') + '</p></div>' +
       '<span class="file-card__icon">' + ICON.download + '</span>';
     if (!m.fileData) {
+      // 청크로 나뉘어 저장된 파일 — 누르면 모아서 내려받는다
+      if (f.chunked) {
+        return '<button type="button" class="file-card" data-file-id="' + esc(m.id) + '" data-file-name="' +
+          esc(f.name || 'family-file') + '" data-file-size="' + (Number(f.size) || 0) + '">' + head + '</button>';
+      }
       return '<div class="file-card is-void">' + head + '</div>';
     }
     return '<a class="file-card" href="' + esc(m.fileData) + '" download="' + esc(f.name || 'family-file') + '">' + head + '</a>';
@@ -2272,8 +2284,9 @@
     }
   }
 
-  const FILE_LIMIT = 2 * 1024 * 1024;
-  // Firestore 문서 1MB 제한에서 dataURL(약 1.33배)까지 감안해 700KB로 막는다
+  const FILE_LIMIT = 2 * 1024 * 1024;   // 데모 모드 한도(참고용 — 실제 판단은 FT.fileLimitBytes)
+  // Firestore 문서 1MB 제한에서 dataURL(약 1.33배)까지 감안해 사진은 700KB로 막는다
+  // (파일은 450KB 청크로 나눠 저장하므로 모드별 한도가 따로 있다)
   const FIREBASE_DOC_LIMIT = 700 * 1024;
 
   function isFirebaseMode() {
@@ -2297,26 +2310,58 @@
 
   async function handleShareFile(file) {
     if (!file) return;
-    const limit = isFirebaseMode() ? FIREBASE_DOC_LIMIT : FILE_LIMIT;
-    if (file.size > limit) {
-      toast(isFirebaseMode()
-        ? '파일은 700KB 이하만 보낼 수 있어요 · Firestore 저장 한도 (' + FT.fmtBytes(file.size) + ')'
-        : '파일은 2MB 이하만 보낼 수 있어요 (' + FT.fmtBytes(file.size) + ')');
+    // firebase 모드는 10MB(450KB 청크 분할 저장), 데모 모드는 2MB
+    if (file.size > FT.fileLimitBytes()) {
+      toast(FT.fileLimitError() + ' (' + FT.fmtBytes(file.size) + ')');
       return;
     }
     try {
       const dataUrl = await readFileAsDataURL(file);
       if (!currentRoomId) return;
-      FT.sendMessage(currentRoomId, {
-        type: 'file',
-        text: file.name,
-        file: { name: file.name, size: file.size, mime: file.type || 'application/octet-stream' },
-        fileData: dataUrl
+      const big = isFirebaseMode() && file.size > 500 * 1024;
+      if (big) toast('파일을 올리는 중이에요 · ' + FT.fmtBytes(file.size));
+      const res = await FT.sendFile(currentRoomId, {
+        name: file.name,
+        size: file.size,
+        mime: file.type || 'application/octet-stream',
+        dataUrl: dataUrl
       });
-      toast('파일을 보냈어요 · ' + FT.fmtBytes(file.size));
+      if (!res.ok) {
+        toast(res.error);
+        return;
+      }
+      toast(res.chunked
+        ? '파일을 보냈어요 · ' + FT.fmtBytes(file.size) + ' · ' + res.chunks + '조각 저장'
+        : '파일을 보냈어요 · ' + FT.fmtBytes(file.size));
       setTimeout(scrollToBottom, 40);
     } catch (err) {
       toast('파일을 읽지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  async function downloadFileCard(btn) {
+    const id = btn.getAttribute('data-file-id');
+    if (!id || btn.getAttribute('data-loading') === '1') return;
+    btn.setAttribute('data-loading', '1');
+    toast('파일을 불러오는 중이에요…');
+    try {
+      const dataUrl = await FT.fileDataOf(id);
+      if (!dataUrl) {
+        toast('파일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = btn.getAttribute('data-file-name') || 'family-file';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      const size = Number(btn.getAttribute('data-file-size')) || 0;
+      toast('파일을 내려받았어요' + (size ? ' · ' + FT.fmtBytes(size) : ''));
+    } catch (err) {
+      toast('파일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      btn.removeAttribute('data-loading');
     }
   }
 
@@ -2735,6 +2780,8 @@
       if (row) openMessageActions(row.getAttribute('data-id'));
     });
     el.messages.addEventListener('click', function (e) {
+      const fileBtn = e.target.closest('[data-file-id]');
+      if (fileBtn) { e.preventDefault(); downloadFileCard(fileBtn); return; }
       const payBtn = e.target.closest('[data-pay-act]');
       if (payBtn) { handlePayAction(payBtn); return; }
       const shopBtn = e.target.closest('[data-act="add-coupang"]');
@@ -2757,6 +2804,14 @@
     });
     $$('[data-close-sheet]').forEach(function (b) { b.addEventListener('click', function () { closeSheets(); }); });
     el.scrim.addEventListener('click', function () { closeSheets(); });
+
+    /* 앨범 등 대화 밖의 청크 파일 카드 — 누르면 모아서 내려받는다 */
+    document.addEventListener('click', function (e) {
+      const fileBtn = e.target.closest('[data-file-id]');
+      if (!fileBtn || el.messages.contains(fileBtn)) return;
+      e.preventDefault();
+      downloadFileCard(fileBtn);
+    });
 
     /* 페이·공유 시트 */
     el.allowanceBody.addEventListener('input', refreshAllowanceSum);
@@ -3095,10 +3150,21 @@
     renderStickerGrid();
     updateSendState();
 
+    // 가족방(Firestore)을 읽기 전에 입장하면 로컬 데이터가 가족방을 덮어쓸 수 있으니,
+    // 연결이 준비될 때까지 입장 버튼을 잠시 막아 둔다.
+    const joinBtn = $('#join-btn');
+    if (joinBtn) joinBtn.disabled = true;
+    if (isFirebaseMode()) {
+      const bootHint = $('#login-hint');
+      if (bootHint) bootHint.textContent = '가족방에 연결하는 중이에요…';
+    }
+
     try {
       await FT.init();
     } catch (err) {
       console.warn('[가족톡] 초기화 오류', err);
+    } finally {
+      if (joinBtn) joinBtn.disabled = false;
     }
 
     const hint = $('#login-hint');

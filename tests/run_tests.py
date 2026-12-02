@@ -1009,8 +1009,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v6)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v6", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v7)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v7", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1084,26 +1084,42 @@ def run():
         fb.wait_for_timeout(400)
         body_text = fb.inner_text("#settings-body")
         check("Firebase 미설정 시 데모 폴백", "Firebase 연결에 실패" in body_text, "경고 표시")
-
-        # Firestore 문서 1MB 제한 — firebase 모드에서 700KB 초과 파일은 토스트로 막는다
         fb.click('#settings-sheet [data-close-sheet]')
         fb.wait_for_timeout(300)
+
+        # 파일 전송 — firebase 모드는 10MB(450KB 청크 분할), 데모는 2MB
+        check("파일 한도 10MB(firebase) · 2MB(데모)",
+              fb.evaluate("() => FT.fileLimitBytes()") == 10 * 1024 * 1024 and
+              fb.evaluate("() => FT.fileLimitError()") == "파일은 10MB 이하만 보낼 수 있어요.",
+              fb.evaluate("() => FT.fileLimitError()"))
+
+        unit = fb.evaluate("""() => {
+            const url = 'data:application/octet-stream;base64,' + 'A'.repeat(1500000);
+            const chunks = FT.splitFileData(url, 450 * 1024);
+            const joined = FT.joinFileData(chunks);
+            return {n: chunks.length, max: Math.max.apply(null, chunks.map(c => c.length)),
+                    same: joined === url, total: chunks.reduce((s, c) => s + c.length, 0)};
+        }""")
+        check("파일 청크 분할(450KB 단위)·재조립 원본 일치",
+              unit["same"] and unit["n"] >= 3 and unit["max"] <= 450 * 1024, unit)
+
         fb.click('.tab[data-tab="chats"]')
         fb.wait_for_timeout(250)
         fb.click(".chat-row")
         fb.wait_for_selector(".chat.is-open", timeout=3000)
         fb.set_input_files("#file-input",
                            {"name": "큰파일.pdf", "mimeType": "application/pdf",
-                            "buffer": b"%PDF-1.4\n" + b"x" * (800 * 1024)})
+                            "buffer": b"%PDF-1.4\n" + b"x" * (10 * 1024 * 1024)})
         fb.wait_for_timeout(900)
         toast_text = fb.inner_text("#toast") if fb.is_visible("#toast") else ""
-        check("Firebase 모드 700KB 초과 파일 차단 토스트",
-              "700KB" in toast_text and fb.locator(".bubble--file").count() == 0, toast_text)
+        check("10MB 초과 파일 차단 토스트",
+              "10MB" in toast_text and fb.locator(".bubble--file").count() == 0, toast_text)
         fb.set_input_files("#file-input",
-                           {"name": "작은파일.pdf", "mimeType": "application/pdf",
-                            "buffer": b"%PDF-1.4\n" + b"y" * (120 * 1024)})
-        fb.wait_for_timeout(900)
-        check("Firebase 모드 700KB 이하 파일 전송", fb.locator(".bubble--file").count() >= 1,
+                           {"name": "중간파일.pdf", "mimeType": "application/pdf",
+                            "buffer": b"%PDF-1.4\n" + b"y" * (800 * 1024)})
+        fb.wait_for_timeout(1400)
+        check("firebase 모드 700KB 초과(800KB) 파일 전송",
+              fb.locator(".bubble--file").count() >= 1 and "중간파일.pdf" in fb.inner_text("#messages"),
               "%d개" % fb.locator(".bubble--file").count())
         ctx5.close()
 
