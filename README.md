@@ -80,6 +80,14 @@ python3 family-talk/tests/run_tests.py
 - 다른 탭 실시간 동기화, PWA manifest·서비스 워커, 콘솔·페이지 에러 0, 가로 오버플로 0px
 - 통과하면 `screenshots/` 에 결과 이미지를 다시 만듭니다.
 
+라이브 배포(GitHub Pages) 검증 — 390×844로 실제 URL을 열어 로그인·단톡방·manifest·SW·오프라인 캐시까지 확인:
+
+```bash
+LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
+PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers \
+python3 family-talk/tests/live_check.py
+```
+
 ## 저장과 개인정보
 
 - 데모 모드 데이터는 **이 브라우저의 localStorage** 에만 저장됩니다. 서버로 나가지 않습니다.
