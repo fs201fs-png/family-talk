@@ -58,7 +58,9 @@ export async function createFirebaseSync(config, initial) {
     inviteCode: code
   });
 
-  /* ---- 최초 1회: 가족방과 시드 메시지 생성 ---- */
+  /* ---- 최초 1회: 가족방 생성 ----
+     예시(시드) 대화는 자동으로 넣지 않는다. 새 가족방은 빈 방으로 시작하고,
+     데모 데이터가 필요한 경우에만 config.seedOnCreate = true 로 명시한다. */
   const existing = await dbMod.getDoc(familyRef);
   if (!existing.exists()) {
     if (config.allowCreate === false) {
@@ -69,9 +71,11 @@ export async function createFirebaseSync(config, initial) {
       updatedAt: Date.now()
     }));
     await dbMod.setDoc(codeRef, { familyId: familyId, createdAt: Date.now() }, { merge: true });
-    const seed = (initial && initial.messages) || [];
-    for (const m of seed) {
-      await dbMod.setDoc(dbMod.doc(messagesRef, m.id), m);
+    if (config.seedOnCreate === true) {
+      const seed = (initial && initial.messages) || [];
+      for (const m of seed) {
+        await dbMod.setDoc(dbMod.doc(messagesRef, m.id), m);
+      }
     }
   } else {
     const data = existing.data() || {};

@@ -10,7 +10,7 @@ window.FT = (function () {
   const STATE_KEY = 'familytalk.state.v1';
   const SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.3.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -23,6 +23,12 @@ window.FT = (function () {
   let remote = null;           // firebase 어댑터 (MODE='firebase'일 때)
   let remoteNotice = '';
   let lastSaveError = 0;
+
+  /* firebase(라이브) 모드에서는 예시(시드) 데이터를 넣지 않는다 — 실제 가족이 빈 방에서 시작 */
+  function isFirebaseMode() {
+    const cfg = window.FT_CONFIG || {};
+    return cfg.MODE === 'firebase';
+  }
 
   /* ---------------- 유틸 ---------------- */
   function uid(prefix) {
@@ -297,6 +303,22 @@ window.FT = (function () {
     };
   }
 
+  /* firebase 모드 첫 실행 — '우리 가족' 방과 가족 프로필만 두고
+     대화·페이·미션·일정·장바구니·배민·공지는 모두 비운 상태로 시작한다.
+     (새 가족방을 만들거나 비어 있는 방을 열 때 예시 데이터가 다시 채워지지 않게) */
+  function blankState() {
+    return Object.assign(seedState(), {
+      messages: [],
+      pins: {},
+      payLedger: [],
+      missions: [],
+      payAccounts: {},
+      calendarEvents: [],
+      shoppingItems: [],
+      baeminOrders: []
+    });
+  }
+
   /* ---------------- 불러오기 / 저장 ---------------- */
   function readLocal() {
     const raw = safeGet(localStorage, STATE_KEY);
@@ -313,7 +335,7 @@ window.FT = (function () {
     if (!Array.isArray(s.payLedger)) s.payLedger = [];
     if (!Array.isArray(s.missions)) s.missions = [];
     if (!s.payAccounts || typeof s.payAccounts !== 'object') s.payAccounts = {};
-    if (!Array.isArray(s.calendarEvents)) s.calendarEvents = seedCalendarEvents();
+    if (!Array.isArray(s.calendarEvents)) s.calendarEvents = isFirebaseMode() ? [] : seedCalendarEvents();
     if (!Array.isArray(s.shoppingItems)) s.shoppingItems = [];
     if (!Array.isArray(s.baeminOrders)) s.baeminOrders = [];
     return s;
@@ -1633,18 +1655,21 @@ window.FT = (function () {
       });
       const loaded = await remote.load();
       if (loaded && loaded.meta && loaded.meta.members) {
-        state.members = loaded.meta.members;
-        state.rooms = loaded.meta.rooms || state.rooms;
-        state.pins = loaded.meta.pins || {};
-        state.inviteCode = loaded.meta.inviteCode || state.inviteCode;
-        state.familyName = loaded.meta.familyName || state.familyName;
-        if (Array.isArray(loaded.meta.payLedger)) state.payLedger = loaded.meta.payLedger;
-        if (Array.isArray(loaded.meta.missions)) state.missions = loaded.meta.missions;
-        if (loaded.meta.payAccounts) state.payAccounts = loaded.meta.payAccounts;
-        if (Array.isArray(loaded.meta.calendarEvents)) state.calendarEvents = loaded.meta.calendarEvents;
-        if (Array.isArray(loaded.meta.shoppingItems)) state.shoppingItems = loaded.meta.shoppingItems;
-        if (Array.isArray(loaded.meta.baeminOrders)) state.baeminOrders = loaded.meta.baeminOrders;
-        if (loaded.messages && loaded.messages.length) state.messages = loaded.messages;
+        const meta = loaded.meta;
+        // 가족 문서가 기준 — 없는 항목은 비운 상태로 맞춘다 (로컬 시드가 되살아나지 않게)
+        state.members = meta.members;
+        state.rooms = meta.rooms || state.rooms;
+        state.pins = meta.pins || {};
+        state.inviteCode = meta.inviteCode || state.inviteCode;
+        state.familyName = meta.familyName || state.familyName;
+        state.payLedger = Array.isArray(meta.payLedger) ? meta.payLedger : [];
+        state.missions = Array.isArray(meta.missions) ? meta.missions : [];
+        state.payAccounts = (meta.payAccounts && typeof meta.payAccounts === 'object') ? meta.payAccounts : {};
+        state.calendarEvents = Array.isArray(meta.calendarEvents) ? meta.calendarEvents : [];
+        state.shoppingItems = Array.isArray(meta.shoppingItems) ? meta.shoppingItems : [];
+        state.baeminOrders = Array.isArray(meta.baeminOrders) ? meta.baeminOrders : [];
+        // 메시지는 빈 배열도 그대로 반영한다 (예시 대화가 남아 보이지 않게)
+        if (Array.isArray(loaded.messages)) state.messages = loaded.messages;
         safeSet(localStorage, STATE_KEY, JSON.stringify(state));
       }
       remote.onChange(function (payload) { applyRemote(payload); });
@@ -1662,7 +1687,7 @@ window.FT = (function () {
   async function init() {
     state = readLocal();
     if (!state) {
-      state = seedState();
+      state = isFirebaseMode() ? blankState() : seedState();
       safeSet(localStorage, STATE_KEY, JSON.stringify(state));
     }
     normalize(state);

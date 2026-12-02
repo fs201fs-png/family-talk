@@ -1009,8 +1009,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v5)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v5", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v6)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v6", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1051,6 +1051,35 @@ def run():
         fb.click("#join-btn")
         fb.wait_for_timeout(900)
         check("직접 입력 역할로 입장", fb.is_visible("#main") and "삼촌" in fb.inner_text(".me-card"))
+
+        # firebase 모드 첫 실행 — 예시 데이터가 채워지지 않은 빈 가족방이어야 한다
+        blank = fb.evaluate("""() => ({
+            msgs: FT.state.messages.length, pay: FT.state.payLedger.length,
+            cal: FT.state.calendarEvents.length, shop: FT.state.shoppingItems.length,
+            bm: FT.state.baeminOrders.length, missions: FT.state.missions.length,
+            pins: Object.keys(FT.state.pins || {}).length, members: FT.state.members.length,
+            group: (FT.state.rooms.find(r => r.type === 'group') || {}).name || ''})""")
+        check("firebase 모드 빈 방: 대화 0건", blank["msgs"] == 0, blank)
+        check("firebase 모드 빈 방: 페이·미션 0건", blank["pay"] == 0 and blank["missions"] == 0, blank)
+        check("firebase 모드 빈 방: 일정·장바구니·배민 0건",
+              blank["cal"] == 0 and blank["shop"] == 0 and blank["bm"] == 0, blank)
+        check("firebase 모드 빈 방: 공지 없음", blank["pins"] == 0, blank)
+        check("firebase 모드에도 '우리 가족' 방·가족 프로필 유지",
+              blank["group"] == "우리 가족" and blank["members"] == 5, blank)
+        fb.click('.tab[data-tab="chats"]')
+        fb.wait_for_timeout(300)
+        fb.click(".chat-row")
+        fb.wait_for_selector(".chat.is-open", timeout=3000)
+        fb.wait_for_timeout(400)
+        check("빈 방 첫 화면 안내 문구",
+              "아직 주고받은 메시지가 없어요" in fb.inner_text("#messages"),
+              fb.inner_text("#messages").replace("\n", " ")[:60])
+        check("빈 방 공지 배너 숨김", not fb.is_visible("#pin-banner"))
+        fb.click("#chat-back")
+        fb.wait_for_timeout(350)
+        fb.click('.tab[data-tab="family"]')
+        fb.wait_for_timeout(300)
+
         fb.click('.appbar [data-act="open-settings"]')
         fb.wait_for_timeout(400)
         body_text = fb.inner_text("#settings-body")

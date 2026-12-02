@@ -285,6 +285,17 @@ def main():
             except Exception as exc:  # noqa: BLE001
                 check("검증 전 가족방 스냅샷", False, exc)
 
+        # 예시 데이터를 비운 빈 가족방이면 이 시드 기준 검증은 해당 없음 → live_clean_check.py 로
+        if snap is not None and not snap["messages"]:
+            print("가족방이 비어 있습니다(예시 데이터 없음). 빈 방 검증은 tests/live_clean_check.py 로 실행하세요.",
+                  flush=True)
+            check("빈 가족방 → live_clean_check.py 사용", True, "메시지 0건")
+            ctxA.close()
+            browser.close()
+            passed = sum(1 for _, ok, _ in CHECKS if ok)
+            print("\n최종: %d/%d 통과 (%.0f초) · 시드 기준 검증 생략" % (passed, len(CHECKS), time.time() - START))
+            return 0
+
         # =====================================================
         # 2. 단톡방 · 메시지
         # =====================================================
@@ -685,11 +696,11 @@ def main():
         check("서비스 워커 등록", (sw.get("count") or 0) >= 1, "%s개" % sw.get("count"))
         check("서비스 워커 활성", sw["active"] == URL + "sw.js", sw["active"])
         check("SW 범위 = /family-talk/", sw["scope"] == URL, sw["scope"])
-        check("SW 캐시 버전 family-talk-v5", "family-talk-v5" in (sw["cached"] or []), sw["cached"])
+        check("SW 캐시 버전 family-talk-v6", "family-talk-v6" in (sw["cached"] or []), sw["cached"])
 
         cache_state = page.evaluate("""async () => {
             const names = await caches.keys();
-            const name = names.includes('family-talk-v5') ? 'family-talk-v5' : names[0];
+            const name = names.includes('family-talk-v6') ? 'family-talk-v6' : names[0];
             const c = await caches.open(name);
             const keys = await c.keys();
             const wanted = ['index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/stickers.js',

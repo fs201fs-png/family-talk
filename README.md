@@ -7,6 +7,8 @@
 - 데모 모드: 인터넷·서버 없이 바로 동작. 같은 브라우저의 **다른 탭**과 실시간으로 주고받습니다.
 - Firebase 모드: `firebase-config.js` 의 `MODE: 'firebase'` + Firebase 키로 **여러 스마트폰**에서 실시간 대화.
   → [FIREBASE_SETUP.md](FIREBASE_SETUP.md) (5분 가이드)
+- **Firebase 모드는 빈 가족방으로 시작합니다.** 예시(시드) 대화·페이·일정·장바구니·배민·공지는 데모 모드에서만 보이고,
+  실제 가족방에는 자동으로 채워지지 않습니다(새로고침·재입장해도 그대로 빈 방).
 
 ## 라이브 주소
 
@@ -116,7 +118,9 @@ family-talk/
 ├── icons/                     # 앱 아이콘 (SVG·192·512·maskable)
 ├── assets/photos/             # 예시 가족 사진 4장
 ├── tests/run_tests.py         # 헤드리스 Chromium 자동 검증
-└── screenshots/               # 01~03 로컬 / 04~13 라이브 실측
+├── tests/live_check.py        # 라이브(시드 데모 방) 검증
+├── tests/live_clean_check.py  # 라이브(빈 가족방) 검증
+└── screenshots/               # 01~03 로컬 / 04~15 라이브 실측
 ```
 
 ## 검증
@@ -143,6 +147,15 @@ python3 family-talk/tests/run_tests.py
 LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
 PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers \
 python3 family-talk/tests/live_check.py
+```
+
+빈 가족방(예시 데이터를 비운 라이브) 검증 — 대화·페이·일정·장바구니·배민 0건, 두 컨텍스트 실시간 전송,
+새로고침 후에도 예시 데이터가 다시 채워지지 않는지 확인하고 `screenshots/15-live-clean-room.png` 를 남깁니다:
+
+```bash
+LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
+PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers \
+python3 family-talk/tests/live_clean_check.py
 ```
 
 ## 저장과 개인정보
