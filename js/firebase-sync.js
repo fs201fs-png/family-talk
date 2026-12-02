@@ -1,0 +1,187 @@
+/* =========================================================
+   Firebase 실시간 동기화 어댑터 (Firestore + 익명 Auth)
+   ---------------------------------------------------------
+   firebase-config.js 에서 MODE='firebase' 로 바꾸면
+   js/store.js 가 이 모듈을 불러와 사용합니다.
+
+   구조
+     families/{familyId}                    가족 정보(멤버·방·공지)
+     families/{familyId}/messages/{msgId}   메시지(사진은 리사이즈된 dataURL)
+     inviteCodes/{code}                     초대코드 → 가족방 찾기
+
+   사진은 브라우저에서 1000px 이하로 줄여 저장하므로
+   Firestore 문서 1MB 제한 안에서 가족 규모 대화에 충분합니다.
+   ========================================================= */
+
+const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
+
+function hashId(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return Math.abs(h).toString(36);
+}
+
+export async function createFirebaseSync(config, initial) {
+  const c = config.firebaseConfig || {};
+  if (!c.apiKey || !c.projectId) {
+    throw new Error('firebaseConfig(apiKey/projectId)가 비어 있습니다.');
+  }
+
+  const appMod = await import(`${SDK}/firebase-app.js`);
+  const authMod = await import(`${SDK}/firebase-auth.js`);
+  const dbMod = await import(`${SDK}/firebase-firestore.js`);
+
+  const app = appMod.initializeApp(c);
+  const auth = authMod.getAuth(app);
+  if (!auth.currentUser) await authMod.signInAnonymously(auth);
+
+  const db = dbMod.getFirestore(app);
+  const code = String(config.FAMILY_CODE || (initial && initial.code) || '1234');
+  const codeRef = dbMod.doc(db, 'inviteCodes', code);
+
+  // 초대코드 → 가족방 매핑을 먼저 찾는다 (설정에서 코드를 바꾼 뒤에도 같은 방으로 연결)
+  let familyId = config.familyId || null;
+  if (!familyId) {
+    const codeSnap = await dbMod.getDoc(codeRef);
+    if (codeSnap.exists() && codeSnap.data().familyId) familyId = codeSnap.data().familyId;
+  }
+  if (!familyId) familyId = 'family-' + hashId(code);
+
+  const familyRef = dbMod.doc(db, 'families', familyId);
+  const messagesRef = dbMod.collection(db, 'families', familyId, 'messages');
+
+  const meta = Object.assign({}, (initial && initial.meta) || {}, {
+    familyId: familyId,
+    inviteCode: code
+  });
+
+  /* ---- 최초 1회: 가족방과 시드 메시지 생성 ---- */
+  const existing = await dbMod.getDoc(familyRef);
+  if (!existing.exists()) {
+    if (config.allowCreate === false) {
+      throw new Error('이 초대코드로 만들어진 가족방이 없습니다.');
+    }
+    await dbMod.setDoc(familyRef, Object.assign({}, meta, {
+      createdAt: meta.createdAt || Date.now(),
+      updatedAt: Date.now()
+    }));
+    await dbMod.setDoc(codeRef, { familyId: familyId, createdAt: Date.now() }, { merge: true });
+    const seed = (initial && initial.messages) || [];
+    for (const m of seed) {
+      await dbMod.setDoc(dbMod.doc(messagesRef, m.id), m);
+    }
+  } else {
+    const data = existing.data() || {};
+    await dbMod.setDoc(
+      dbMod.doc(db, 'inviteCodes', data.inviteCode || code),
+      { familyId: familyId },
+      { merge: true }
+    );
+  }
+
+  /* ---- 읽기 ---- */
+  async function load() {
+    const snap = await dbMod.getDoc(familyRef);
+    const list = await dbMod.getDocs(
+      dbMod.query(messagesRef, dbMod.orderBy('createdAt', 'asc'), dbMod.limit(500))
+    );
+    return {
+      meta: snap.exists() ? snap.data() : meta,
+      messages: list.docs.map(function (d) { return d.data(); })
+    };
+  }
+
+  /* ---- 실시간 구독 ---- */
+  function onChange(handler) {
+    let latestMeta = null;
+    let latestMessages = [];
+    let ready = { meta: false, messages: false };
+    let timer = null;
+
+    function fire() {
+      if (!ready.meta || !ready.messages) return;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        handler({ meta: latestMeta || meta, messages: latestMessages });
+      }, 60);
+    }
+
+    dbMod.onSnapshot(familyRef, function (snap) {
+      if (snap.exists()) {
+        latestMeta = snap.data();
+        ready.meta = true;
+        fire();
+      }
+    }, function (err) { console.warn('[가족톡] 가족 정보 구독 오류', err); });
+
+    dbMod.onSnapshot(
+      dbMod.query(messagesRef, dbMod.orderBy('createdAt', 'asc'), dbMod.limit(500)),
+      function (snap) {
+        latestMessages = snap.docs.map(function (d) { return d.data(); });
+        ready.messages = true;
+        fire();
+      },
+      function (err) { console.warn('[가족톡] 메시지 구독 오류', err); }
+    );
+  }
+
+  /* ---- 쓰기 ---- */
+  async function saveMeta(nextMeta) {
+    const payload = {
+      familyName: nextMeta.familyName,
+      inviteCode: nextMeta.inviteCode,
+      members: nextMeta.members,
+      rooms: nextMeta.rooms,
+      pins: nextMeta.pins,
+      rev: nextMeta.rev,
+      updatedAt: Date.now()
+    };
+    await dbMod.setDoc(familyRef, payload, { merge: true });
+    if (nextMeta.inviteCode) {
+      await dbMod.setDoc(
+        dbMod.doc(db, 'inviteCodes', nextMeta.inviteCode),
+        { familyId: familyId },
+        { merge: true }
+      );
+    }
+  }
+
+  async function saveMember(member) {
+    const snap = await dbMod.getDoc(familyRef);
+    if (!snap.exists()) return;
+    const data = snap.data() || {};
+    const members = (data.members || []).map(function (m) {
+      return m.id === member.id ? member : m;
+    });
+    await dbMod.updateDoc(familyRef, { members: members, updatedAt: Date.now() });
+  }
+
+  async function addMessage(msg) {
+    await dbMod.setDoc(dbMod.doc(messagesRef, msg.id), msg);
+  }
+
+  async function markRead(messageId, memberId) {
+    await dbMod.updateDoc(
+      dbMod.doc(messagesRef, messageId),
+      { readBy: dbMod.arrayUnion(memberId) }
+    );
+  }
+
+  async function deleteMessage(messageId) {
+    await dbMod.updateDoc(
+      dbMod.doc(messagesRef, messageId),
+      { deleted: true, text: '', image: null, stickerId: null }
+    );
+  }
+
+  return {
+    familyId: familyId,
+    load: load,
+    onChange: onChange,
+    saveMeta: saveMeta,
+    saveMember: saveMember,
+    addMessage: addMessage,
+    markRead: markRead,
+    deleteMessage: deleteMessage
+  };
+}

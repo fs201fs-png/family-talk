@@ -1,0 +1,30 @@
+{
+  "name": "가족톡 — 우리 가족만의 메신저",
+  "short_name": "가족톡",
+  "description": "가족 초대코드로만 들어오는 우리 가족 전용 메신저. 가족 단톡방, 1:1 대화, 사진 앨범, 이모티콘.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FEE500",
+  "categories": ["social", "communication"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "가족 단톡방",
+      "short_name": "단톡방",
+      "url": "./index.html?room=r_family",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

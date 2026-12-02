@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="가족톡">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFEB5A"/>
+      <stop offset="1" stop-color="#FEE500"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFFDF2"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="404" cy="120" r="58" fill="#FFFFFF" opacity=".22"/>
+  <circle cx="96" cy="398" r="74" fill="#FFFFFF" opacity=".16"/>
+  <path d="M256 118c-86 0-156 56-156 126 0 40 22 75 57 98-3 24-11 43-24 58-4 5 0 13 7 12 34-3 61-15 78-29 12 2 25 4 38 4 86 0 156-56 156-126s-70-143-156-143Z" fill="url(#bubble)"/>
+  <path d="M256 322c-37-26-62-47-62-73 0-20 15-35 34-35 11 0 21 5 28 14 7-9 17-14 28-14 19 0 34 15 34 35 0 26-25 47-62 73Z" fill="#3C1E1E"/>
+  <circle cx="150" cy="238" r="11" fill="#FEE500"/>
+  <circle cx="362" cy="238" r="11" fill="#FEE500"/>
+</svg>

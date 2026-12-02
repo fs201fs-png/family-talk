@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>가족톡 — 우리 가족만의 메신저</title>
+<meta name="description" content="가족 초대코드로만 들어오는 우리 가족 전용 메신저">
+<meta name="theme-color" content="#FEE500">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="가족톡">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<div id="shell" class="shell">
+
+  <!-- ================= 로그인 (가족 초대코드 게이트) ================= -->
+  <section id="login" class="login" aria-label="가족톡 입장">
+    <div class="login__hero">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22"><path d="M16 4C8.8 4 3 8.9 3 15c0 3.4 1.8 6.4 4.6 8.4-.2 2-.9 3.6-1.9 4.9-.3.4 0 1 .5 1 2.8-.2 5-1.3 6.4-2.4 1.1.2 2.3.3 3.4.3 7.2 0 13-4.9 13-11S23.2 4 16 4Z" fill="#3C1E1E"/><path d="M16 19.6c-2.8-1.9-4.6-3.4-4.6-5.3 0-1.5 1.2-2.6 2.6-2.6.8 0 1.5.4 2 1 .5-.6 1.2-1 2-1 1.4 0 2.6 1.1 2.6 2.6 0 1.9-1.8 3.4-4.6 5.3Z" fill="#FEE500"/></svg>
+        </span>
+        <span class="brand__name">가족톡</span>
+      </div>
+
+      <p class="login__tagline">우리 가족만 모여서<br>이야기하는 조용한 방</p>
+
+      <svg class="login__art" viewBox="0 0 320 168" fill="none" aria-hidden="true">
+        <ellipse cx="160" cy="150" rx="96" ry="12" fill="#000" opacity=".05"/>
+        <path d="M52 26h216c12.2 0 22 9.8 22 22v52c0 12.2-9.8 22-22 22H150l-30 22 2-22H52c-12.2 0-22-9.8-22-22V48c0-12.2 9.8-22 22-22Z" fill="#fff" opacity=".96"/>
+        <circle cx="104" cy="74" r="27" fill="#FFD9BC"/>
+        <path d="M78 68c1-15 11-23 26-23s25 8 26 23c-6-6-14-9-26-9s-20 3-26 9Z" fill="#3B2A26"/>
+        <circle cx="95" cy="74" r="2.6" fill="#3B2A26"/><circle cx="113" cy="74" r="2.6" fill="#3B2A26"/>
+        <path d="M98 84c3.2 3 8.8 3 12 0" stroke="#3B2A26" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="160" cy="76" r="25" fill="#FFD9BC"/>
+        <path d="M135 78c-1-17 9-27 25-27s26 10 25 27c0 0-3-13-25-13s-25 13-25 13Z" fill="#4A2E2A"/>
+        <path d="M135 76c-2 10-2 18 1 24 4-2 6-6 6-12M185 76c2 10 2 18-1 24-4-2-6-6-6-12" fill="#4A2E2A"/>
+        <circle cx="152" cy="77" r="2.4" fill="#3B2A26"/><circle cx="168" cy="77" r="2.4" fill="#3B2A26"/>
+        <path d="M155 87c2.8 2.6 7.2 2.6 10 0" stroke="#3B2A26" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="216" cy="84" r="19" fill="#FFD9BC"/>
+        <path d="M197 82c0-12 8-19 19-19s19 7 19 19c-5-5-11-7-19-7s-14 2-19 7Z" fill="#3B2A26"/>
+        <circle cx="209" cy="84" r="2.2" fill="#3B2A26"/><circle cx="223" cy="84" r="2.2" fill="#3B2A26"/>
+        <path d="M211 92c2.6 2.3 6.4 2.3 9 0" stroke="#3B2A26" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="240" cy="44" r="6" fill="#FEE500" opacity=".9"/>
+        <circle cx="256" cy="60" r="4" fill="#FEE500" opacity=".7"/>
+        <circle cx="74" cy="42" r="4.5" fill="#FEE500" opacity=".8"/>
+        <circle cx="64" cy="58" r="3" fill="#FEE500" opacity=".6"/>
+        <path d="M244 104c-4.6-3.2-7.6-5.7-7.6-8.8 0-2.4 2-4.3 4.3-4.3 1.3 0 2.5.7 3.3 1.7.8-1 2-1.7 3.3-1.7 2.3 0 4.3 1.9 4.3 4.3 0 3.1-3 5.6-7.6 8.8Z" fill="#F28B82"/>
+        <path d="M66 96c-3.8-2.6-6-4.7-6-7.2 0-2 1.6-3.5 3.5-3.5 1.1 0 2 .5 2.5 1.4.5-.9 1.4-1.4 2.5-1.4 1.9 0 3.5 1.5 3.5 3.5 0 2.5-2.2 4.6-6 7.2Z" fill="#F6B8B0"/>
+      </svg>
+    </div>
+
+    <div class="login__card">
+      <h1 class="login__title">가족 초대코드로 입장</h1>
+      <p class="login__desc">초대코드를 아는 우리 가족만 들어올 수 있어요.</p>
+
+      <form id="login-form" novalidate>
+        <label class="field">
+          <span class="field__label">가족 초대코드</span>
+          <input id="code-input" class="field__input" type="text" inputmode="text" autocomplete="off"
+                 placeholder="초대코드 4~8자리" aria-describedby="login-error" maxlength="8">
+        </label>
+
+        <label class="field">
+          <span class="field__label">내 이름</span>
+          <input id="name-input" class="field__input" type="text" autocomplete="name"
+                 placeholder="예: 동경" maxlength="10">
+        </label>
+
+        <div class="field">
+          <span class="field__label">내 역할</span>
+          <div id="role-chips" class="chips" role="radiogroup" aria-label="내 역할"></div>
+          <input id="role-custom" class="field__input field__input--sub" type="text" hidden
+                 placeholder="역할을 직접 입력 (예: 삼촌)" maxlength="8">
+        </div>
+
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+
+        <button id="join-btn" class="btn btn--primary btn--join" type="submit">가족톡 시작하기</button>
+      </form>
+
+      <p class="login__hint">체험용 초대코드 <b>1234</b> · 등록된 이름이면 그 프로필로 입장해요</p>
+    </div>
+  </section>
+
+  <!-- ================= 메인 (3탭) ================= -->
+  <section id="main" class="main" hidden aria-label="가족톡">
+    <header id="app-header" class="appbar"></header>
+    <main id="view" class="view"></main>
+    <nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+      <button class="tab" data-tab="family">
+        <span class="tab__icon"><svg viewBox="0 0 24 24" class="ico"><path d="M9 11.2a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2Zm7.2.3a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 19.2v-.6A5.4 5.4 0 0 1 7.9 13.2h2.2a5.4 5.4 0 0 1 5.4 5.4v.6M16.2 13.4h.7a4.6 4.6 0 0 1 4.6 4.6v1.2"/></svg><i class="dot"></i></span>
+        <span class="tab__label">가족</span>
+      </button>
+      <button class="tab" data-tab="chats">
+        <span class="tab__icon"><svg viewBox="0 0 24 24" class="ico"><path d="M20.5 11.6c0 4.2-3.8 7.6-8.5 7.6-1 0-2-.2-2.9-.5-1.2.9-3 1.7-4.8 1.9-.5.1-.8-.5-.5-.8.9-1 1.5-2.3 1.7-3.6A7.3 7.3 0 0 1 3.5 11.6C3.5 7.4 7.3 4 12 4s8.5 3.4 8.5 7.6Z"/></svg><i class="dot"></i></span>
+        <span class="tab__label">채팅</span>
+      </button>
+      <button class="tab" data-tab="album">
+        <span class="tab__icon"><svg viewBox="0 0 24 24" class="ico"><rect x="3.2" y="4.2" width="17.6" height="15.6" rx="3.2"/><circle cx="9" cy="9.6" r="1.7"/><path d="M4 17.5l4.6-4.4a2 2 0 0 1 2.7 0l2.2 2.1 1.6-1.5a2 2 0 0 1 2.7 0L20 15.4"/></svg><i class="dot"></i></span>
+        <span class="tab__label">앨범</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- ================= 채팅방 ================= -->
+  <section id="chat" class="chat" hidden aria-hidden="true" aria-label="채팅방">
+    <header class="chatbar">
+      <button id="chat-back" class="iconbtn" type="button" aria-label="뒤로">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+      </button>
+      <div class="chatbar__titles">
+        <h2 id="chat-title">우리 가족</h2>
+        <p id="chat-sub">가족 4명</p>
+      </div>
+      <button id="chat-menu" class="iconbtn" type="button" aria-label="채팅방 메뉴">
+        <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="5.2" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="18.8" r="1.6" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </header>
+
+    <div id="pin-banner" class="pin-banner" hidden>
+      <span class="pin-banner__ico">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M6.6 4.2a1.8 1.8 0 0 1 1.8-1.8h7.2a1.8 1.8 0 0 1 1.8 1.8v17.3l-5.4-4.1-5.4 4.1V4.2Z"/></svg>
+      </span>
+      <div class="pin-banner__body">
+        <b>공지</b>
+        <p id="pin-text"></p>
+      </div>
+      <button id="pin-close" class="iconbtn iconbtn--sm" type="button" aria-label="공지 고정 해제">✕</button>
+    </div>
+
+    <div id="messages" class="messages" aria-live="polite"></div>
+
+    <div id="reply-bar" class="reply-bar" hidden>
+      <div class="reply-bar__body"><b id="reply-name"></b><span id="reply-text"></span></div>
+      <button id="reply-cancel" class="iconbtn iconbtn--sm" type="button" aria-label="답장 취소">✕</button>
+    </div>
+
+    <div id="sticker-panel" class="sticker-panel" hidden aria-label="이모티콘">
+      <div class="sticker-panel__head"><b>가족 이모티콘</b><span>8종</span></div>
+      <div id="sticker-grid" class="sticker-grid"></div>
+    </div>
+
+    <form id="composer" class="composer" autocomplete="off">
+      <button type="button" id="btn-photo" class="composer__side" aria-label="사진 첨부">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 5.5v13M5.5 12h13"/></svg>
+      </button>
+      <button type="button" id="btn-sticker" class="composer__side" aria-label="이모티콘">
+        <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="8.6"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.6 14.2c.9 1.5 2.1 2.2 3.4 2.2s2.5-.7 3.4-2.2"/></svg>
+      </button>
+      <div class="composer__field">
+        <textarea id="msg-input" rows="1" placeholder="메시지를 입력하세요" maxlength="1000"></textarea>
+      </div>
+      <button type="submit" id="btn-send" class="composer__send" aria-label="전송" disabled>
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></svg>
+      </button>
+      <input type="file" id="photo-input" accept="image/*" hidden>
+    </form>
+  </section>
+
+  <!-- ================= 오버레이 ================= -->
+  <div id="scrim" class="scrim" hidden></div>
+
+  <div id="action-sheet" class="sheet sheet--action" role="dialog" aria-modal="true" aria-label="메시지 메뉴" hidden>
+    <div class="sheet__grab"></div>
+    <p id="action-preview" class="action-preview"></p>
+    <div id="action-list" class="action-list"></div>
+    <button class="sheet__cancel" type="button" data-close-sheet>취소</button>
+  </div>
+
+  <div id="settings-sheet" class="sheet sheet--settings" role="dialog" aria-modal="true" aria-label="설정" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2>설정</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll" id="settings-body"></div>
+  </div>
+
+  <div id="info-sheet" class="sheet sheet--info" role="dialog" aria-modal="true" aria-label="대화 정보" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2 id="info-title">대화 정보</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll" id="info-body"></div>
+  </div>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="사진 보기" hidden>
+    <header class="lightbox__bar">
+      <div><b id="lightbox-sender"></b><span id="lightbox-date"></span></div>
+      <button id="lightbox-close" class="iconbtn iconbtn--light" type="button" aria-label="닫기">✕</button>
+    </header>
+    <img id="lightbox-img" alt="가족 사진">
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</div>
+
+<script src="js/stickers.js"></script>
+<script src="js/store.js"></script>
+<script src="firebase-config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
