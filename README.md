@@ -35,11 +35,13 @@ python3 -m http.server 8080
 - **한 번 입장하면 다음부터는 자동 입장** — 새로고침·앱 재실행·새 탭에서도 초대코드 화면 없이 마지막 가족으로 바로 들어갑니다.
   설정의 **이 기기에서 나가기**를 눌렀을 때만 저장된 입장 정보를 지우고 초대코드를 다시 물어봅니다.
 - 설정에서 **초대코드 변경**, **가족 멤버 확인**, **내 이름·상태메시지 수정** 가능
+- 가족 탭 초대카드·설정의 **공유** 버튼 한 번으로 라이브 링크와 현재 초대코드를 카카오톡·문자 등으로 보냅니다.
+  공유 시트가 없는 환경(PC 등)에서는 같은 문구를 클립보드에 복사해 안내합니다.
 
 ### 2. 다섯 개의 탭
 | 탭 | 내용 |
 | --- | --- |
-| **가족** | 내 프로필 카드, 가족 멤버 목록·상태메시지, 멤버별 **1:1 대화** 시작, 초대코드 복사 |
+| **가족** | 내 프로필 카드, 가족 멤버 목록·상태메시지, 멤버별 **1:1 대화** 시작, 초대코드 복사·**원탭 공유**(카톡·문자 공유 시트, PC는 문구 복사 폴백) |
 | **채팅** | 가족 단톡방 + 1:1 톡방 목록, 마지막 메시지·시간, **안 읽은 배지** |
 | **페이** | 가족 용돈·미션·N빵 정산 **기록부**, 내 계좌/토스 송금 링크, 거래 내역 |
 | **캘린더** | 월간 달력(일정 점 표시), 선택한 날·다가오는 가족 일정, 구글 캘린더 내보내기 |
@@ -162,6 +164,17 @@ python3 family-talk/tests/live_check.py
 LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
 PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers \
 python3 family-talk/tests/live_clean_check.py
+```
+
+라이브 초대 원탭 공유 버튼 검증 — 가족 탭 초대카드·설정 시트의 **복사·공유** 버튼이 한 줄에 표시되고
+가로 오버플로 0px인지, `navigator.share` 인자(제목·초대코드·라이브 URL), 미지원 환경의 클립보드 폴백 문구,
+공유 취소(AbortError) 무시, 배포된 `sw.js` 캐시 버전(`family-talk-v9`)을 확인하고
+`screenshots/17-live-share-btn.png` 를 남깁니다(테스트 메시지는 보내지 않습니다):
+
+```bash
+LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
+PLAYWRIGHT_BROWSERS_PATH=/workspace/.pw-browsers \
+python3 family-talk/tests/live_share_check.py
 ```
 
 ## 저장과 개인정보

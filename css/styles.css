@@ -343,6 +343,15 @@ html.ft-auto #login { visibility: hidden; }
   font-weight: 700;
 }
 .btn--sm { height: 36px; padding: 0 13px; font-size: 12.5px; border-radius: 10px; }
+.btn--share {
+  background: var(--yellow);
+  color: var(--brown);
+  border: 1px solid #F0D400;
+  box-shadow: 0 4px 12px rgba(242, 217, 0, .34);
+  padding: 0 14px;
+}
+.btn--share:active { box-shadow: 0 2px 6px rgba(242, 217, 0, .28); }
+.btn--share .ico { width: 13px; height: 13px; stroke-width: 2.4; }
 
 .login__hint {
   margin-top: 14px;
@@ -621,6 +630,10 @@ html.ft-auto #login { visibility: hidden; }
   display: flex; align-items: center; gap: 10px;
   margin-top: 10px;
 }
+.invite-card__actions {
+  display: flex; align-items: center; gap: 6px;
+  margin-left: auto; flex-shrink: 0;
+}
 .invite-card__code b {
   font-size: 24px;
   font-weight: 800;
@@ -628,7 +641,7 @@ html.ft-auto #login { visibility: hidden; }
   color: var(--brown);
   font-variant-numeric: tabular-nums;
 }
-.invite-card__code .btn { margin-left: auto; }
+.invite-card__code > .btn { margin-left: auto; }
 .invite-card__help {
   margin-top: 10px;
   font-size: 11px;
@@ -1295,7 +1308,11 @@ html.ft-auto #login { visibility: hidden; }
   color: var(--brown);
   font-variant-numeric: tabular-nums;
 }
-.set-code .btn { margin-left: auto; }
+.set-code__actions {
+  display: flex; align-items: center; gap: 6px;
+  margin-left: auto; flex-shrink: 0;
+}
+.set-code > .btn { margin-left: auto; }
 .set-members { display: flex; flex-wrap: wrap; gap: 8px; }
 .set-member {
   display: inline-flex; align-items: center; gap: 7px;

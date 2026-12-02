@@ -151,6 +151,73 @@ def run():
         check("내 프로필 카드", "동경" in page.inner_text(".me-card"))
         check("가족 초대코드 표시", "1234" in page.inner_text(".invite-card"))
 
+        # --- 원탭 초대 공유 (가족 탭) ---
+        check("가족 탭 초대카드 복사·공유 버튼 2개",
+              page.eval_on_selector_all(".invite-card__actions .btn", "els => els.length") == 2,
+              page.eval_on_selector_all(".invite-card__actions .btn", "els => els.map(e => e.innerText.trim())"))
+        check("가족 탭 공유 버튼 라벨",
+              "공유" in page.inner_text('.invite-card [data-act="share-invite"]'),
+              page.inner_text('.invite-card [data-act="share-invite"]').strip())
+        geo = page.evaluate("""() => {
+            const card = document.querySelector('.invite-card');
+            const copy = card.querySelector('[data-act="copy-code"]');
+            const share = card.querySelector('[data-act="share-invite"]');
+            const c = copy.getBoundingClientRect(), s = share.getBoundingClientRect();
+            const cr = card.getBoundingClientRect();
+            return {sameRow: Math.abs(c.top - s.top) < 2, order: c.left < s.left,
+                    inside: s.right <= cr.right + 0.5 && c.left >= cr.left - 0.5,
+                    overlap: c.right > s.left + 0.5, shareRight: Math.round(s.right), cardRight: Math.round(cr.right)};
+        }""")
+        check("복사·공유 버튼 한 줄에 안 겹침(390px)",
+              geo["sameRow"] and geo["order"] and not geo["overlap"] and geo["inside"], geo)
+
+        # navigator.share 호출 (모바일 공유 시트)
+        page.evaluate("""() => { window.__shares = [];
+            navigator.share = (data) => { window.__shares.push(data); return Promise.resolve(); }; }""")
+        page.click('.invite-card [data-act="share-invite"]')
+        page.wait_for_timeout(350)
+        share_arg = page.evaluate("() => (window.__shares || [])[0] || null")
+        check("공유 버튼 → navigator.share 호출",
+              bool(share_arg) and share_arg.get("title") == "우리 가족톡 초대",
+              share_arg and share_arg.get("title"))
+        check("공유 문구에 현재 초대코드",
+              bool(share_arg) and "1234" in share_arg.get("text", ""),
+              (share_arg or {}).get("text", "").replace("\n", " ")[:60])
+        check("공유 URL = 라이브 주소",
+              bool(share_arg) and share_arg.get("url") == "https://fs201fs-png.github.io/family-talk/",
+              (share_arg or {}).get("url"))
+
+        # navigator.share 미지원(PC 등) → 클립보드 폴백 + 안내 토스트
+        page.evaluate("""() => { window.__copies = [];
+            navigator.share = undefined;
+            navigator.clipboard.writeText = (t) => { window.__copies.push(t); return Promise.resolve(); }; }""")
+        page.click('.invite-card [data-act="share-invite"]')
+        page.wait_for_timeout(400)
+        copied = page.evaluate("() => (window.__copies || [])[0] || ''")
+        check("share 미지원 → 클립보드 폴백",
+              "1234" in copied and "https://fs201fs-png.github.io/family-talk/" in copied,
+              copied.replace("\n", " ")[:70])
+        check("폴백 안내 토스트",
+              page.is_visible("#toast") and "초대 문구를 복사했어요" in page.inner_text("#toast"),
+              page.inner_text("#toast"))
+
+        # 공유 취소(AbortError)는 조용히 무시
+        page.evaluate("""() => { window.__copies = [];
+            navigator.share = () => Promise.reject(new DOMException('cancel', 'AbortError')); }""")
+        page.click('.invite-card [data-act="share-invite"]')
+        page.wait_for_timeout(450)
+        check("공유 취소는 복사로 넘어가지 않음",
+              page.evaluate("() => (window.__copies || []).length") == 0)
+
+        # 공유 실패(취소 아님) → 클립보드 폴백
+        page.evaluate("""() => { window.__copies = [];
+            navigator.share = () => Promise.reject(new DOMException('blocked', 'NotAllowedError')); }""")
+        page.click('.invite-card [data-act="share-invite"]')
+        page.wait_for_timeout(450)
+        fail_copy = page.evaluate("() => (window.__copies || [])[0] || ''")
+        check("공유 실패 오류 → 클립보드 폴백",
+              "1234" in fail_copy and "family-talk" in fail_copy, fail_copy.replace("\n", " ")[:60])
+
         # 채팅 탭
         page.click('.tab[data-tab="chats"]')
         page.wait_for_timeout(250)
@@ -269,6 +336,36 @@ def run():
         page.wait_for_timeout(350)
         check("설정 시트 열림", page.is_visible("#settings-sheet"))
         check("설정 멤버 목록", page.eval_on_selector_all(".set-member", "els => els.length") == 4)
+
+        # --- 원탭 초대 공유 (설정) ---
+        check("설정 초대코드 복사·공유 버튼 2개",
+              page.eval_on_selector_all(".set-code__actions .btn", "els => els.length") == 2,
+              page.eval_on_selector_all(".set-code__actions .btn", "els => els.map(e => e.innerText.trim())"))
+        geo2 = page.evaluate("""() => {
+            const box = document.querySelector('.set-code');
+            const copy = box.querySelector('[data-act="copy-code"]');
+            const share = box.querySelector('[data-act="share-invite"]');
+            const c = copy.getBoundingClientRect(), s = share.getBoundingClientRect();
+            const br = box.getBoundingClientRect();
+            return {sameRow: Math.abs(c.top - s.top) < 2, order: c.left < s.left,
+                    inside: s.right <= br.right + 0.5,
+                    overlap: c.right > s.left + 0.5, shareRight: Math.round(s.right), boxRight: Math.round(br.right)};
+        }""")
+        check("설정 복사·공유 버튼 한 줄에 안 겹침(390px)",
+              geo2["sameRow"] and geo2["order"] and not geo2["overlap"] and geo2["inside"], geo2)
+        page.evaluate("""() => { window.__shares = [];
+            navigator.share = (data) => { window.__shares.push(data); return Promise.resolve(); }; }""")
+        page.click('#settings-body [data-act="share-invite"]')
+        page.wait_for_timeout(350)
+        s_arg = page.evaluate("() => (window.__shares || [])[0] || null")
+        check("설정에서도 공유 시트 호출",
+              bool(s_arg) and "1234" in s_arg.get("text", "") and
+              s_arg.get("url") == "https://fs201fs-png.github.io/family-talk/",
+              s_arg and s_arg.get("text", "").replace("\n", " ")[:50])
+        set_overflow = overflow(page)
+        check("설정 시트 가로 오버플로 0px",
+              set_overflow["doc"] <= set_overflow["win"] and set_overflow["body"] <= set_overflow["win"],
+              set_overflow)
         page.click('[data-act="edit-code"]')
         page.fill("#set-code-input", "5678")
         page.click('[data-act="save-code"]')
@@ -1040,8 +1137,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v8)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v8", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v9)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v9", tv_cache)
         ctx3.close()
 
         # =====================================================

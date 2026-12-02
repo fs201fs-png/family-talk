@@ -168,11 +168,11 @@ def main():
             const m = text.match(/const CACHE = '([^']+)'/);
             return { version: m ? m[1] : '', caches: await caches.keys() };
         }""")
-        lc.check("배포된 sw.js 캐시 버전 family-talk-v8", sw.get("version") == "family-talk-v8", sw)
-        lc.check("활성 캐시에 family-talk-v8 존재", "family-talk-v8" in (sw.get("caches") or []), sw.get("caches"))
+        lc.check("배포된 sw.js 캐시 버전 family-talk-v9", sw.get("version") == "family-talk-v9", sw)
+        lc.check("활성 캐시에 family-talk-v9 존재", "family-talk-v9" in (sw.get("caches") or []), sw.get("caches"))
         sw_page = page.evaluate("""async () => {
             const names = await caches.keys();
-            const name = names.includes('family-talk-v8') ? 'family-talk-v8' : (names[0] || '');
+            const name = names.includes('family-talk-v9') ? 'family-talk-v9' : (names[0] || '');
             if (!name) return {name: '', urls: []};
             const c = await caches.open(name);
             const keys = await c.keys();

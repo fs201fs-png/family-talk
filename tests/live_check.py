@@ -697,11 +697,11 @@ def main():
         check("서비스 워커 등록", (sw.get("count") or 0) >= 1, "%s개" % sw.get("count"))
         check("서비스 워커 활성", sw["active"] == URL + "sw.js", sw["active"])
         check("SW 범위 = /family-talk/", sw["scope"] == URL, sw["scope"])
-        check("SW 캐시 버전 family-talk-v8", "family-talk-v8" in (sw["cached"] or []), sw["cached"])
+        check("SW 캐시 버전 family-talk-v9", "family-talk-v9" in (sw["cached"] or []), sw["cached"])
 
         cache_state = page.evaluate("""async () => {
             const names = await caches.keys();
-            const name = names.includes('family-talk-v8') ? 'family-talk-v8' : names[0];
+            const name = names.includes('family-talk-v9') ? 'family-talk-v9' : names[0];
             const c = await caches.open(name);
             const keys = await c.keys();
             const wanted = ['index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/stickers.js',

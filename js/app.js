@@ -23,11 +23,15 @@
     link: '<svg viewBox="0 0 24 24" class="ico"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l3-3a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0l-3 3a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4"/></svg>',
     file: '<svg viewBox="0 0 24 24" class="ico"><path d="M13.5 3.5H7.2a2.7 2.7 0 0 0-2.7 2.7v11.6a2.7 2.7 0 0 0 2.7 2.7h9.6a2.7 2.7 0 0 0 2.7-2.7V9.4l-6-5.9Z"/><path d="M13.4 3.6V9.3h5.9"/></svg>',
     download: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 4v10.5M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 18.5h15"/></svg>',
-    back: '<svg viewBox="0 0 24 24" class="ico"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>'
+    back: '<svg viewBox="0 0 24 24" class="ico"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>',
+    share: '<svg viewBox="0 0 24 24" class="ico"><path d="M12 15.2V3.8"/><path d="M8 7.8 12 3.8l4 4"/><path d="M5.6 13.4v5.3a1.9 1.9 0 0 0 1.9 1.9h9a1.9 1.9 0 0 0 1.9-1.9v-5.3"/></svg>'
   };
 
   const ROLE_OPTIONS = ['아빠', '엄마', '아들', '딸', '할머니', '할아버지'];
   const CUSTOM_ROLE = '직접 입력';
+  // 가족 초대 공유에 쓰는 라이브 주소 (받는 가족이 바로 열 수 있는 주소)
+  const SHARE_URL = 'https://fs201fs-png.github.io/family-talk/';
+  const SHARE_TITLE = '우리 가족톡 초대';
 
   const el = {};
   let currentTab = 'family';
@@ -267,7 +271,10 @@
       '<section class="invite-card">' +
         '<div class="invite-card__head">' + ICON.key + ' 가족 초대코드</div>' +
         '<div class="invite-card__code"><b>' + esc(FT.state.inviteCode) + '</b>' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button></div>' +
+          '<div class="invite-card__actions">' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
+            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
+          '</div></div>' +
         '<p class="invite-card__help">이 코드를 아는 우리 가족만 들어올 수 있어요. 설정에서 언제든 바꿀 수 있습니다.</p>' +
       '</section>' +
       '</div>';
@@ -2188,23 +2195,52 @@
     el.replyBar.hidden = true;
   }
 
-  function copyText(text) {
+  function copyText(text, doneMessage) {
     if (!text) return;
+    const done = doneMessage || '복사했어요';
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('복사했어요'); })
-        .catch(function () { fallbackCopy(text); });
-    } else fallbackCopy(text);
+      navigator.clipboard.writeText(text).then(function () { toast(done); })
+        .catch(function () { fallbackCopy(text, done); });
+    } else fallbackCopy(text, done);
   }
-  function fallbackCopy(text) {
+  function fallbackCopy(text, doneMessage) {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); toast('복사했어요'); }
+    try { document.execCommand('copy'); toast(doneMessage || '복사했어요'); }
     catch (e) { toast('복사하지 못했어요'); }
     document.body.removeChild(ta);
+  }
+
+  /* ---------------- 가족 초대 공유 ---------------- */
+  const SHARE_COPY_TOAST = '초대 문구를 복사했어요. 카톡이나 문자로 붙여넣어 보내세요!';
+
+  function inviteShareText() {
+    return '우리 가족만 모여 이야기하는 가족톡에 초대해요.\n' +
+      '아래 링크를 열고 초대코드 ' + (FT.state.inviteCode || '') + ' 를 입력하면 바로 들어올 수 있어요.';
+  }
+  function inviteShareFullText() {
+    return SHARE_TITLE + '\n' + inviteShareText() + '\n' + SHARE_URL;
+  }
+  function shareInvite() {
+    const payload = { title: SHARE_TITLE, text: inviteShareText(), url: SHARE_URL };
+    if (navigator.share) {
+      try {
+        navigator.share(payload).catch(function (err) {
+          // 사용자가 공유 시트를 그냥 닫은 경우는 조용히 넘어간다
+          if (err && err.name === 'AbortError') return;
+          copyText(inviteShareFullText(), SHARE_COPY_TOAST);
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    // PC·일부 브라우저처럼 공유 시트가 없는 환경은 클립보드로 대신한다
+    copyText(inviteShareFullText(), SHARE_COPY_TOAST);
   }
 
   /* ---------------- 입력 ---------------- */
@@ -2414,7 +2450,10 @@
         '<div class="set-block__title"><span>가족 초대코드</span>' +
           '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-code">변경</button></div>' +
         '<div class="set-code"><b id="set-code-value">' + esc(FT.state.inviteCode) + '</b>' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button></div>' +
+          '<div class="set-code__actions">' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
+            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
+          '</div></div>' +
         '<div id="code-editor" hidden>' +
           '<input id="set-code-input" class="field__input" maxlength="8" placeholder="새 초대코드 4~8자리" autocomplete="off">' +
           '<div style="display:flex;gap:6px;margin-top:8px">' +
@@ -2603,6 +2642,7 @@
       const id = btn.getAttribute('data-id');
       if (act === 'open-settings') openSettings();
       else if (act === 'copy-code') copyText(FT.state.inviteCode);
+      else if (act === 'share-invite') shareInvite();
       else if (act === 'open-direct') {
         const room = FT.getDirectRoom(id);
         if (room) openRoom(room.id);
@@ -2997,6 +3037,7 @@
         $('#code-editor').hidden = true;
       } else if (act === 'save-code') saveCodeFromSettings();
       else if (act === 'copy-code') copyText(FT.state.inviteCode);
+      else if (act === 'share-invite') shareInvite();
       else if (act === 'open-account') { closeSheets(); setTimeout(openAccountSheet, 260); }
       else if (act === 'toggle-auto') {
         FT.setAutoReply(!FT.state.settings.autoReply);
