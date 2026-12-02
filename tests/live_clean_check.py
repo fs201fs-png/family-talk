@@ -122,7 +122,9 @@ def main():
         page.wait_for_timeout(600)
         check("페이 탭 거래 내역 0건", page.eval_on_selector_all(".pay-item", "e => e.length") == 0,
               page.inner_text(".pay-hero__amount"))
-        check("페이 잔액 0원", "0원" in page.inner_text(".pay-hero__amount"), page.inner_text(".pay-hero__amount"))
+        check("페이 잔액 0원",
+              page.inner_text(".pay-hero__amount").replace("\n", "").replace(" ", "") == "0원",
+              page.inner_text(".pay-hero__amount").replace("\n", " "))
         page.click('.tab[data-tab="calendar"]')
         page.wait_for_timeout(700)
         check("캘린더 일정 점 0개", page.eval_on_selector_all(".cal-cell__dot", "e => e.length") == 0,
