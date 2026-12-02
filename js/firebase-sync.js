@@ -7,6 +7,8 @@
    구조
      families/{familyId}                    가족 정보(멤버·방·공지·페이 장부·미션·계좌·쿠팡 장바구니·배민 주문판)
      families/{familyId}/messages/{msgId}   메시지(사진·파일은 리사이즈/제한된 dataURL)
+                                           type: text·photo·sticker·link·file·pay·baemin·travel
+                                           (travel 카드는 courseId만 담고, 55개 코스 본문은 data/courses.json을 함께 쓴다)
      inviteCodes/{code}                     초대코드 → 가족방 찾기
 
    사진은 브라우저에서 1000px 이하로 줄여 저장하므로
@@ -177,7 +179,7 @@ export async function createFirebaseSync(config, initial) {
   async function deleteMessage(messageId) {
     await dbMod.updateDoc(
       dbMod.doc(messagesRef, messageId),
-      { deleted: true, text: '', image: null, stickerId: null, baemin: null }
+      { deleted: true, text: '', image: null, stickerId: null, baemin: null, travel: null, link: null, file: null }
     );
   }
 

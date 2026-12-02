@@ -60,6 +60,11 @@
   let baeminNewForm = { title: '', store: '', note: '', roomId: null };
   let baeminItemForm = { orderId: null, itemId: null, memberId: null, menu: '', option: '', qty: 1, price: 0 };
   let baeminOpenId = null;
+  let travelCat = 'all';
+  let travelQuery = '';
+  let travelPrevTab = 'family';
+  let travelOpenId = null;
+  let travelForm = { roomId: null, date: '' };
   function FT_ymd(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
@@ -182,9 +187,17 @@
       title = '쿠팡·배민';
       sub = '담김 ' + shopCount.cart + ' · 주문 중 ' + shopCount.ordered + ' · 배민 주문판 ' + openOrders + '개';
     }
+    if (currentTab === 'travel') {
+      const tc = FT.travelCourses();
+      title = '여행 가이드북';
+      sub = tc.length ? tc.length + '개 코스 · 가족과 바로 공유' : '코스 불러오는 중…';
+    }
     let lead = '';
     if (currentTab === 'shop') {
       lead = '<button class="iconbtn" type="button" data-act="shop-back" aria-label="뒤로">' + ICON.back + '</button>';
+    }
+    if (currentTab === 'travel') {
+      lead = '<button class="iconbtn" type="button" data-act="travel-back" aria-label="뒤로">' + ICON.back + '</button>';
     }
     let action = '';
     if (currentTab === 'family' || currentTab === 'pay' || currentTab === 'shop') {
@@ -201,10 +214,15 @@
         '<span class="shopbtn__emoji" aria-hidden="true">🛒</span>' +
         '<span class="shopbtn__label">쿠팡·배민</span>' +
         '<i class="shopbtn__badge">' + shopCount.cart + '/' + shopCount.ordered + '</i></button>';
+    const travelBtn = currentTab === 'travel' ? '' :
+      '<button class="travelbtn" type="button" data-act="open-travel-view" aria-label="여행 가이드북 바로가기" ' +
+        'title="가족 여행 가이드북 · ' + FT.travelCourses().length + '개 코스">' +
+        '<span class="travelbtn__emoji" aria-hidden="true">🧭</span>' +
+        '<span class="travelbtn__label">여행</span></button>';
     el.appHeader.innerHTML = lead +
       '<div class="appbar__titles"><h1 class="appbar__title">' + title + '</h1>' +
       '<p class="appbar__sub">' + esc(sub) + '</p></div>' +
-      '<div class="appbar__spacer"></div>' + shopBtn + action;
+      '<div class="appbar__spacer"></div>' + travelBtn + shopBtn + action;
   }
 
   function renderView() {
@@ -213,6 +231,7 @@
     else if (currentTab === 'pay') el.view.innerHTML = payHTML();
     else if (currentTab === 'calendar') el.view.innerHTML = calendarHTML();
     else if (currentTab === 'shop') el.view.innerHTML = shopHTML();
+    else if (currentTab === 'travel') el.view.innerHTML = travelHTML();
     else el.view.innerHTML = albumHTML();
     el.view.scrollTop = 0;
   }
@@ -1554,6 +1573,343 @@
     }
   }
 
+  /* =========================================================
+     🧭 여행 가이드북 (55개 코스 · 가족톡 공유 · 가족 캘린더)
+     ========================================================= */
+  const TRAVEL_CATS = [
+    { id: 'all', label: '전체' },
+    { id: 'domestic', label: '국내 여행' },
+    { id: 'overseas', label: '국외 여행' },
+    { id: 'private-camping', label: '프라이빗 캠핑' },
+    { id: 'kids', label: '아이와 함께' },
+    { id: 'cablecar', label: '케이블카' }
+  ];
+  const TRAVEL_EMOJI = { domestic: '🏞️', overseas: '✈️', 'private-camping': '🏕️', kids: '🧸', cablecar: '🚠' };
+
+  function openTravel() {
+    if (currentTab !== 'travel') travelPrevTab = currentTab;
+    currentTab = 'travel';
+    renderAppbar();
+    renderView();
+    updateTabbar();
+  }
+
+  function travelCounts() {
+    const counts = { all: 0 };
+    TRAVEL_CATS.forEach(function (c) { if (c.id !== 'all') counts[c.id] = 0; });
+    FT.travelCourses().forEach(function (c) {
+      counts.all += 1;
+      if (counts[c.category] != null) counts[c.category] += 1;
+    });
+    return counts;
+  }
+
+  function travelMatches(c) {
+    if (travelCat !== 'all' && c.category !== travelCat) return false;
+    const q = travelQuery.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [c.title, c.region, c.season, c.summary, c.category_label, (c.tags || []).join(' '),
+      (c.itinerary || []).map(function (i) { return i.place + ' ' + i.title; }).join(' ')].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+
+  function travelFiltered() {
+    return FT.travelCourses().filter(travelMatches);
+  }
+
+  /* ---- 코스별 예상 견적 (여행 가이드북과 같은 계산식) ---- */
+  function travelModes(course) {
+    return (course.cost_breakdown && course.cost_breakdown.transport_modes) || [];
+  }
+  function travelHasMode(course, modeId) {
+    return travelModes(course).some(function (m) { return m.id === modeId; });
+  }
+  function travelLodging(course, people) {
+    const list = ((course.cost_breakdown && course.cost_breakdown.lodging) || []).slice();
+    if (!list.length) return null;
+    const fit = list.filter(function (l) { return (l.max_people || 2) >= people; });
+    const pool = fit.length ? fit : list;
+    pool.sort(function (a, b) { return a.price - b.price; });
+    return pool[0];
+  }
+  function travelCalc(course, people, modeId) {
+    const modes = travelModes(course);
+    const mode = modes.filter(function (m) { return m.id === modeId; })[0];
+    if (!mode) return null;
+    const cb = course.cost_breakdown || {};
+    const lines = [];
+    function push(group, item) {
+      const unit = item.unit || 'per_group';
+      const qty = unit === 'per_person' ? people : 1;
+      lines.push({ group: group, label: item.label, unit: unit, qty: qty, price: item.price, amount: item.price * qty });
+    }
+    (mode.items || []).forEach(function (i) { push('이동', i); });
+    const lod = travelLodging(course, people);
+    if (lod) lines.push({ group: '숙박', label: lod.label, unit: 'per_group', qty: 1, price: lod.price, amount: lod.price });
+    (cb.food_items || []).forEach(function (i) { push('식비', i); });
+    (cb.admission_items || []).forEach(function (i) { push('입장·주차', i); });
+    const total = lines.reduce(function (s, l) { return s + l.amount; }, 0);
+    return { mode: mode, lodging: lod, lines: lines, total: total, perPerson: total / people };
+  }
+  function travelMainEstimate(course) {
+    const people = course.category === 'private-camping' ? 2 : 2;
+    const modeId = travelHasMode(course, 'transit') ? 'transit' : 'car';
+    const r = travelCalc(course, people, modeId);
+    if (!r) return null;
+    return { people: people, modeId: modeId, modeLabel: modeId === 'transit' ? '대중교통' : '자차', total: r.total };
+  }
+
+  /* ---- 여행 화면 ---- */
+  function travelHTML() {
+    const counts = travelCounts();
+    const total = counts.all;
+    if (!FT.travelLoaded()) {
+      const meta = FT.travelMeta();
+      return '<div class="travel-view">' +
+        '<div class="travel-empty">🧭 <b>여행 가이드북</b><br>' +
+        (meta && meta.error === undefined && total === 0
+          ? '55개 코스를 불러오는 중이에요…'
+          : '여행 코스를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.') +
+        '</div></div>';
+    }
+    const meta = FT.travelMeta();
+    const tabs = TRAVEL_CATS.map(function (c) {
+      const on = travelCat === c.id;
+      return '<button class="travel-tab' + (on ? ' is-active' : '') + '" type="button" data-act="travel-cat" data-id="' + c.id + '" ' +
+        'role="tab" aria-selected="' + on + '">' + esc(c.label) +
+        '<b>' + (counts[c.id] || 0) + '</b></button>';
+    }).join('');
+
+    return '<div class="travel-view">' +
+      '<div class="travel-hero">' +
+        '<div class="travel-hero__text">' +
+          '<b>가족 여행 가이드북 · ' + total + '개 코스</b>' +
+          '<span>' + esc((meta.updated_label || '').slice(0, 10)) + ' 기준 확인된 장소·요금으로 짜여 있어요</span>' +
+        '</div>' +
+        '<span class="travel-hero__emoji" aria-hidden="true">🧭</span>' +
+      '</div>' +
+      '<div class="travel-tabs" role="tablist" aria-label="여행 카테고리">' + tabs + '</div>' +
+      '<div class="travel-search">' +
+        '<svg viewBox="0 0 24 24" class="ico travel-search__ico"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8 20.5 20.5"/></svg>' +
+        '<input id="travel-q" class="travel-search__input" type="search" placeholder="지역·테마 검색 (예: 강원, 바다, 케이블카)" ' +
+          'aria-label="여행 코스 검색" value="' + esc(travelQuery) + '">' +
+      '</div>' +
+      '<p class="travel-count" id="travel-count">' + travelCountLabel() + '</p>' +
+      '<div class="travel-list" id="travel-list">' + travelListHTML() + '</div>' +
+      '<p class="travel-note">요금·영업시간은 코스별 확인일 기준이고, 숙소·식당 값은 날짜와 현장 사정에 따라 달라져요.</p>' +
+      '</div>';
+  }
+
+  function travelCountLabel() {
+    const n = travelFiltered().length;
+    const all = travelCounts().all;
+    return n === all ? '전체 ' + all + '개 코스' : all + '개 중 ' + n + '개 코스';
+  }
+
+  function travelListHTML() {
+    const list = travelFiltered();
+    if (!list.length) {
+      return '<div class="travel-empty">🔍 조건에 맞는 코스가 없어요.<br><span>다른 지역이나 테마로 찾아보세요.</span></div>';
+    }
+    return list.map(travelCardItemHTML).join('');
+  }
+
+  function travelCardItemHTML(c) {
+    const est = travelMainEstimate(c);
+    return '<button class="travel-card" type="button" data-act="travel-course" data-id="' + esc(c.id) + '" ' +
+      'data-cat="' + esc(c.category) + '" aria-label="' + esc(c.title) + ' 상세 보기">' +
+      '<span class="travel-card__top">' +
+        '<em class="travel-cat is-' + esc(c.category) + '">' + (TRAVEL_EMOJI[c.category] || '🧭') + ' ' + esc(c.category_label || '') + '</em>' +
+        '<span class="travel-card__dur">' + esc(c.duration || '') + '</span>' +
+      '</span>' +
+      '<b class="travel-card__title">' + esc(c.title) + '</b>' +
+      '<span class="travel-card__region">📍 ' + esc(c.region || '') + (c.season ? ' · ' + esc(c.season) : '') + '</span>' +
+      '<span class="travel-card__summary">' + esc(c.summary || '') + '</span>' +
+      (c.tags && c.tags.length
+        ? '<span class="travel-card__tags">' + c.tags.slice(0, 4).map(function (t) { return '<i>#' + esc(t) + '</i>'; }).join('') + '</span>'
+        : '') +
+      (est
+        ? '<span class="travel-card__foot"><span>' + est.people + '인 · ' + est.modeLabel + ' 예상</span>' +
+          '<b>' + FT.fmtWon(est.total) + '원</b><em>상세 ›</em></span>'
+        : '') +
+      '</button>';
+  }
+
+  function renderTravelList() {
+    const box = $('#travel-list');
+    if (box) box.innerHTML = travelListHTML();
+    const cnt = $('#travel-count');
+    if (cnt) cnt.textContent = travelCountLabel();
+    $$('#view .travel-tab').forEach(function (b) {
+      const on = b.getAttribute('data-id') === travelCat;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  /* ---- 코스 상세 시트 ---- */
+  function openTravelCourse(courseId) {
+    const course = FT.travelCourse(courseId);
+    if (!course) { toast('여행 코스를 찾을 수 없어요'); return; }
+    travelOpenId = course.id;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 3);
+    travelForm = { roomId: FT.familyRoomId(), date: FT_ymd(tomorrow) };
+    renderTravelSheet();
+    openSheet(el.travelSheet);
+  }
+
+  function renderTravelSheet() {
+    const course = FT.travelCourse(travelOpenId);
+    if (!course) return;
+    $('#travel-title').textContent = '🧭 ' + (course.category_label || '여행 코스');
+    el.travelBody.innerHTML = travelSheetHTML(course);
+  }
+
+  function travelSheetHTML(c) {
+    const existing = FT.calendarForCourse(c.id);
+    const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.indexOf(FT.myId()) >= 0; });
+    const roomChips = rooms.map(function (r) {
+      const on = r.id === (travelForm.roomId || FT.familyRoomId());
+      const ico = r.type === 'group' ? '👨‍👩‍👧‍👦' : '💬';
+      return '<button class="travel-room' + (on ? ' is-active' : '') + '" type="button" data-troom="' + esc(r.id) + '" ' +
+        'aria-pressed="' + on + '">' + ico + ' ' + esc(FT.roomTitle(r)) + '</button>';
+    }).join('');
+
+    const days = [];
+    (c.itinerary || []).forEach(function (i) {
+      if (days.indexOf(i.day) < 0) days.push(i.day);
+    });
+    days.sort(function (a, b) { return a - b; });
+    const itinerary = days.map(function (d) {
+      const items = (c.itinerary || []).filter(function (i) { return i.day === d; });
+      return '<div class="tv-day">' +
+        '<p class="tv-day__head"><b>' + d + '일차</b><span>' + items.length + '곳</span></p>' +
+        '<ol class="tv-stops">' + items.map(function (i) {
+          return '<li class="tv-stop">' +
+            '<span class="tv-stop__time">' + esc(i.time || '') + '</span>' +
+            '<div class="tv-stop__body"><b>' + esc(i.title || '') + '</b>' +
+              '<span class="tv-stop__place">' + esc(i.place || '') + (i.cost ? ' · ' + esc(i.cost) : '') + '</span>' +
+              (i.tip ? '<span class="tv-stop__tip">💡 ' + esc(i.tip) + '</span>' : '') +
+            '</div></li>';
+        }).join('') + '</ol></div>';
+    }).join('');
+
+    return '<div class="tv-head">' +
+        '<h3 class="tv-title">' + esc(c.title) + '</h3>' +
+        '<p class="tv-meta">📍 ' + esc(c.region || '') + (c.season ? ' · ' + esc(c.season) : '') +
+          ' · ' + esc(c.duration || '') + '</p>' +
+        '<div class="tv-tags">' + (c.tags || []).map(function (t) { return '<span>#' + esc(t) + '</span>'; }).join('') + '</div>' +
+        (c.private_badge ? '<p class="tv-badge">🔒 ' + esc(c.private_badge) + '</p>' : '') +
+      '</div>' +
+      '<p class="tv-summary">' + esc(c.summary || '') + '</p>' +
+
+      '<section class="tv-section"><h4>왜 이 코스인가요</h4>' +
+        '<ul class="tv-why">' + (c.why_recommend || []).map(function (w) {
+          return '<li><b>' + esc(w.reason) + '</b><span>' + esc(w.detail) + '</span></li>';
+        }).join('') + '</ul></section>' +
+
+      '<section class="tv-section"><h4>일정 ' + esc(c.duration || '') + '</h4>' + itinerary + '</section>' +
+
+      '<section class="tv-section"><h4>예상 견적 <span class="tv-sub">숙박 포함 · 확인일 ' + esc(c.verified_at || '') + '</span></h4>' +
+        travelCostGridHTML(c) +
+        '<p class="tv-note">숙박은 인원에 맞는 가장 저렴한 상품으로 계산했어요. 식비·입장료 추정치가 포함되어 실제 결제액과 다를 수 있어요.</p>' +
+      '</section>' +
+
+      ((c.warnings && c.warnings.length)
+        ? '<section class="tv-section"><h4>가기 전 확인</h4><ul class="tv-warn">' +
+          c.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></section>'
+        : '') +
+
+      '<section class="tv-section tv-actions">' +
+        '<h4>가족과 함께 쓰기</h4>' +
+        '<p class="tv-actions__label">💬 어느 방에 보낼까요</p>' +
+        '<div class="travel-rooms">' + roomChips + '</div>' +
+        '<button class="btn btn--primary tv-btn" type="button" data-tact="travel-share">💬 가족톡에 공유</button>' +
+        '<p class="tv-actions__label">📅 출발 날짜를 고르면 가족 캘린더에 일정이 들어가요</p>' +
+        '<input id="travel-date" class="pay-input" type="date" value="' + esc(travelForm.date) + '" aria-label="출발 날짜">' +
+        (existing
+          ? '<div class="tv-done">✅ 가족 캘린더에 등록됨 · ' + esc(existing.date.slice(5).replace('-', '/')) +
+            (existing.time ? ' ' + esc(existing.time) : '') + '</div>'
+          : '<button class="btn btn--primary tv-btn" type="button" data-tact="travel-calendar">📅 가족 캘린더에 넣기</button>') +
+      '</section>';
+  }
+
+  function travelCostGridHTML(c) {
+    const hasTransit = travelHasMode(c, 'transit');
+    const hasCar = travelHasMode(c, 'car');
+    function cell(people, modeId, has) {
+      if (!has) return '<span class="tv-cost__na">—</span>';
+      const r = travelCalc(c, people, modeId);
+      if (!r) return '<span class="tv-cost__na">—</span>';
+      return '<b>' + FT.fmtWon(Math.round(r.total)) + '원</b><em>1인 ' + FT.fmtWon(Math.round(r.perPerson)) + '원</em>';
+    }
+    return '<table class="tv-cost"><thead><tr><th></th><th>대중교통</th><th>자차</th></tr></thead><tbody>' +
+      '<tr><th>2인</th><td data-mode="transit" data-people="2">' + cell(2, 'transit', hasTransit) + '</td>' +
+        '<td data-mode="car" data-people="2">' + cell(2, 'car', hasCar) + '</td></tr>' +
+      '<tr><th>4인</th><td data-mode="transit" data-people="4">' + cell(4, 'transit', hasTransit) + '</td>' +
+        '<td data-mode="car" data-people="4">' + cell(4, 'car', hasCar) + '</td></tr>' +
+      '</tbody></table>' +
+      (!hasTransit ? '<p class="tv-note">이 코스는 자차 이동 기준으로 짜여 있어 대중교통 견적이 없어요.</p>' : '') +
+      (!hasCar ? '<p class="tv-note">이 코스는 대중교통 기준으로 짜여 있어 자차 견적이 없어요.</p>' : '');
+  }
+
+  /* ---- 가족톡 공유 ---- */
+  function shareTravelCourse() {
+    const course = FT.travelCourse(travelOpenId);
+    if (!course) { toast('여행 코스를 찾을 수 없어요'); return; }
+    readTravelInputs();
+    const roomId = travelForm.roomId || FT.familyRoomId();
+    const room = FT.getRoom(roomId);
+    const res = FT.sendTravel(roomId, course.id);
+    if (!res.ok) { toast(res.error); return; }
+    closeSheets();
+    toast('💬 ' + FT.roomTitle(room) + '에 여행 코스를 보냈어요');
+  }
+
+  function readTravelInputs() {
+    const dateEl = $('#travel-date');
+    if (dateEl && dateEl.value) travelForm.date = dateEl.value;
+  }
+
+  function addTravelToCalendar() {
+    const course = FT.travelCourse(travelOpenId);
+    if (!course) { toast('여행 코스를 찾을 수 없어요'); return; }
+    readTravelInputs();
+    const res = FT.addCalendarEvent({
+      title: course.title,
+      date: travelForm.date,
+      time: '09:00',
+      place: course.region || '',
+      memo: (course.category_label || '여행') + ' · ' + (course.duration || '') + ' · 가족 여행 가이드북 코스',
+      sourceCourseId: course.id
+    });
+    if (!res.ok) { toast(res.error); return; }
+    toast('📅 가족 캘린더에 넣었어요 · ' + res.event.date.slice(5).replace('-', '/') + ' 출발');
+    renderTravelSheet();
+    renderAppbar();
+  }
+
+  /* ---- 채팅 말풍선 카드 ---- */
+  function travelCardHTML(m) {
+    const travel = m.travel || {};
+    const course = FT.travelCourse(travel.courseId);
+    const est = course ? travelMainEstimate(course) : null;
+    const title = course ? course.title : (m.text || '여행 코스');
+    if (!course) {
+      return '<div class="tv-card is-void"><div class="tv-card__head">🧭 여행 가이드북</div>' +
+        '<b class="tv-card__title">' + esc(title) + '</b>' +
+        '<p class="tv-card__meta">코스 정보를 불러오지 못했어요</p></div>';
+    }
+    return '<div class="tv-card" data-act="open-travel-course" data-id="' + esc(course.id) + '" role="button" tabindex="0">' +
+      '<div class="tv-card__head">🧭 가족 여행 가이드북<em>' + esc(course.category_label || '') + '</em></div>' +
+      '<b class="tv-card__title">' + esc(title) + '</b>' +
+      '<p class="tv-card__meta">📍 ' + esc(course.region || '') + ' · ' + esc(course.duration || '') + '</p>' +
+      (est ? '<div class="tv-card__cost"><span>' + est.people + '인 · ' + est.modeLabel + ' 예상</span>' +
+        '<b>' + FT.fmtWon(est.total) + '원</b></div>' : '') +
+      '<button class="tv-card__open" type="button" data-act="open-travel-course" data-id="' + esc(course.id) + '">코스 자세히 보기 ›</button></div>';
+  }
+
   /* ---------------- 채팅방 ---------------- */
   function openRoom(roomId) {
     const room = FT.getRoom(roomId);
@@ -1686,6 +2042,8 @@
       content = '<div class="bubble bubble--file">' + quote + fileCardHTML(m) + '</div>';
     } else if (m.type === 'baemin') {
       content = '<div class="bubble bubble--baemin">' + quote + baeminCardHTML(m) + '</div>';
+    } else if (m.type === 'travel') {
+      content = '<div class="bubble bubble--travel">' + quote + travelCardHTML(m) + '</div>';
     } else {
       content = '<div class="bubble">' + quote + esc(m.text) + '</div>';
     }
@@ -2155,6 +2513,11 @@
       if (btn.getAttribute('data-act') === 'open-settings') openSettings();
       if (btn.getAttribute('data-act') === 'open-schedule') openScheduleSheet({ date: calSelected });
       if (btn.getAttribute('data-act') === 'open-shop') openShop();
+      if (btn.getAttribute('data-act') === 'open-travel-view') openTravel();
+      if (btn.getAttribute('data-act') === 'travel-back') {
+        currentTab = travelPrevTab || 'family';
+        renderAppbar(); renderView(); updateTabbar();
+      }
       if (btn.getAttribute('data-act') === 'shop-back') {
         currentTab = shopPrevTab || 'family';
         renderAppbar(); renderView(); updateTabbar();
@@ -2187,6 +2550,10 @@
       } else if (act === 'pay-filter') { payFilter = id; renderView(); }
       else if (act === 'album-filter') { albumFilter = id; renderView(); }
       else if (act === 'open-shop') openShop();
+      else if (act === 'travel-cat') {
+        travelCat = id;
+        renderTravelList();
+      } else if (act === 'travel-course') openTravelCourse(id);
       else if (act === 'shop-section') { shopSection = id; renderAppbar(); renderView(); }
       else if (act === 'shop-add') openShopItemSheet({});
       else if (act === 'shop-edit') openShopItemSheet({ id: id });
@@ -2239,6 +2606,14 @@
       } else if (act === 'view-status') {
         const m = memberById(id);
         if (m) toast(m.name + ' · ' + (m.status || '상태메시지 없음'));
+      }
+    });
+
+    /* 여행 가이드북 검색 */
+    el.view.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'travel-q') {
+        travelQuery = e.target.value;
+        renderTravelList();
       }
     });
 
@@ -2343,6 +2718,8 @@
       if (shopBtn) { addCoupangFromMessage(shopBtn.getAttribute('data-id')); return; }
       const bmBtn = e.target.closest('[data-act="open-baemin"]');
       if (bmBtn) { openBaeminSheet(bmBtn.getAttribute('data-id')); return; }
+      const tvBtn = e.target.closest('[data-act="open-travel-course"], [data-act="travel-course"]');
+      if (tvBtn) { openTravelCourse(tvBtn.getAttribute('data-id')); return; }
       const schedBtn = e.target.closest('[data-act="add-schedule"]');
       if (schedBtn) { addScheduleFromMessage(schedBtn.getAttribute('data-id')); return; }
       if (Date.now() - lastLongPress < 420) return;
@@ -2465,6 +2842,21 @@
         return;
       }
       if (btn.getAttribute('data-act') === 'save-shop-item') submitShopItem();
+    });
+
+    /* 여행 코스 상세 시트 */
+    el.travelBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-troom],[data-tact]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-troom')) {
+        readTravelInputs();
+        travelForm.roomId = btn.getAttribute('data-troom');
+        renderTravelSheet();
+        return;
+      }
+      const act = btn.getAttribute('data-tact');
+      if (act === 'travel-share') shareTravelCourse();
+      else if (act === 'travel-calendar') addTravelToCalendar();
     });
 
     /* 배민 새 주문판 시트 */
@@ -2655,6 +3047,8 @@
     el.baeminNewBody = $('#baemin-new-body');
     el.baeminSheet = $('#baemin-sheet');
     el.baeminBody = $('#baemin-body');
+    el.travelSheet = $('#travel-sheet');
+    el.travelBody = $('#travel-body');
     el.composer = $('#composer');
     el.msgInput = $('#msg-input');
     el.btnSend = $('#btn-send');

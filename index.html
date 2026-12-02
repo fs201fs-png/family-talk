@@ -272,7 +272,16 @@
     <div class="sheet__scroll pay-form" id="baemin-body"></div>
   </div>
 
-  <div id="settings-sheet" class="sheet sheet--settings" role="dialog" aria-modal="true" aria-label="설정" hidden>
+  <div id="travel-sheet" class="sheet sheet--travel" role="dialog" aria-modal="true" aria-label="여행 코스 상세" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2 id="travel-title">🧭 여행 코스</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll" id="travel-body"></div>
+  </div>
+
+  <div id="settings-sheet" class="sheet sheet--settings" aria-label="설정" role="dialog" aria-modal="true" hidden>
     <div class="sheet__grab"></div>
     <header class="sheet__header">
       <h2>설정</h2>

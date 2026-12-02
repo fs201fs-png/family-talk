@@ -1,5 +1,5 @@
 /* 가족톡 서비스 워커 — 홈 화면 설치 + 오프라인에서도 대화 기록 열람 */
-const CACHE = 'family-talk-v3';
+const CACHE = 'family-talk-v4';
 const CORE = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const CORE = [
   './js/store.js',
   './js/app.js',
   './firebase-config.js',
+  './data/courses.json',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',

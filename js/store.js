@@ -10,7 +10,7 @@ window.FT = (function () {
   const STATE_KEY = 'familytalk.state.v1';
   const SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -431,6 +431,10 @@ window.FT = (function () {
       const o = baeminOrder((message.baemin || {}).orderId);
       return '[배민] ' + (o ? o.title + ' · ' + fmtWon(baeminTotal(o)) + '원' : '공동 주문판');
     }
+    if (message.type === 'travel') {
+      const c = travelCourse((message.travel || {}).courseId);
+      return '[여행] ' + (message.text || (c ? c.title : '여행 코스'));
+    }
     if (message.type === 'sticker') {
       const st = window.getSticker && window.getSticker(message.stickerId);
       return st ? '이모티콘 · ' + st.label.split(' · ')[1] : '이모티콘';
@@ -611,6 +615,7 @@ window.FT = (function () {
     if (payload.pay) msg.pay = payload.pay;
     if (payload.link) msg.link = payload.link;
     if (payload.baemin) msg.baemin = payload.baemin;
+    if (payload.travel) msg.travel = payload.travel;
     if (payload.file) {
       msg.file = payload.file;
       msg.fileData = payload.fileData || null;
@@ -634,6 +639,7 @@ window.FT = (function () {
     msg.file = null;
     msg.fileData = null;
     msg.baemin = null;
+    msg.travel = null;
     Object.keys(state.pins).forEach(function (roomId) {
       if (state.pins[roomId] === messageId) delete state.pins[roomId];
     });
@@ -831,6 +837,55 @@ window.FT = (function () {
     if (filter === 'open') return list.filter(function (m) { return m.status !== 'done'; });
     if (filter === 'done') return list.filter(function (m) { return m.status === 'done'; });
     return list;
+  }
+
+  /* =========================================================
+     🧭 여행 가이드북 (data/courses.json — 정적 데이터)
+     ========================================================= */
+  let travelData = null;
+  let travelPromise = null;
+
+  function loadTravel() {
+    if (travelPromise) return travelPromise;
+    travelPromise = fetch('data/courses.json', { cache: 'no-cache' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (json) {
+        const list = (json && Array.isArray(json.courses)) ? json.courses : [];
+        travelData = { meta: (json && json.meta) || {}, courses: list, error: null };
+        emit({ travel: true });
+        return travelData;
+      })
+      .catch(function (err) {
+        console.warn('[가족톡] 여행 가이드북 데이터를 불러오지 못했어요.', err && err.message);
+        travelData = { meta: { error: (err && err.message) || 'load-failed' }, courses: [] };
+        emit({ travel: true });
+        return travelData;
+      });
+    return travelPromise;
+  }
+  function travelCourses() { return travelData ? travelData.courses.slice() : []; }
+  function travelMeta() { return (travelData && travelData.meta) || {}; }
+  function travelLoaded() { return !!(travelData && travelData.courses.length); }
+  function travelCourse(courseId) {
+    if (!courseId || !travelData) return null;
+    return travelData.courses.find(function (c) { return c.id === courseId; }) || null;
+  }
+  function travelCourseOfMessage(message) {
+    return message && message.travel ? travelCourse(message.travel.courseId) : null;
+  }
+  function sendTravel(roomId, courseId) {
+    const course = travelCourse(courseId);
+    if (!course) return { ok: false, error: '여행 코스를 찾을 수 없어요.' };
+    const msg = sendMessage(roomId, {
+      type: 'travel',
+      text: course.title,
+      travel: { courseId: course.id, title: course.title, category: course.category }
+    });
+    if (!msg) return { ok: false, error: '채팅방을 찾을 수 없어요.' };
+    return { ok: true, message: msg, course: course };
   }
 
   function familyRoomId() {
@@ -1446,6 +1501,10 @@ window.FT = (function () {
     if (!messageId) return null;
     return (state.calendarEvents || []).find(function (e) { return e.sourceMessageId === messageId; }) || null;
   }
+  function calendarForCourse(courseId) {
+    if (!courseId) return null;
+    return (state.calendarEvents || []).find(function (e) { return e.sourceCourseId === courseId; }) || null;
+  }
   function addCalendarEvent(data) {
     const id = myId();
     if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
@@ -1456,13 +1515,17 @@ window.FT = (function () {
     if (d.sourceMessageId && calendarFor(d.sourceMessageId)) {
       return { ok: false, error: '이미 캘린더에 등록한 일정이에요.' };
     }
+    if (d.sourceCourseId && calendarForCourse(d.sourceCourseId)) {
+      return { ok: false, error: '이미 가족 캘린더에 등록한 여행 코스예요.' };
+    }
     const time = /^\d{2}:\d{2}$/.test(String(d.time || '')) ? String(d.time) : '';
     const event = {
       id: uid('cal'), title: title, date: String(d.date), time: time,
       place: String(d.place || '').trim().slice(0, 40),
       memo: String(d.memo || '').trim().slice(0, 200),
       createdBy: id, createdAt: Date.now(),
-      sourceMessageId: d.sourceMessageId || null, roomId: d.roomId || null
+      sourceMessageId: d.sourceMessageId || null, roomId: d.roomId || null,
+      sourceCourseId: d.sourceCourseId || null
     };
     state.calendarEvents.push(event);
     persist();
@@ -1620,6 +1683,9 @@ window.FT = (function () {
       }
     });
 
+    // 여행 가이드북 데이터는 정적 파일이라 대화 초기화를 막지 않고 병렬로 불러온다
+    loadTravel();
+
     await initRemote();
     return state;
   }
@@ -1663,6 +1729,7 @@ window.FT = (function () {
     calendarEventsOf: calendarEventsOf,
     upcomingEvents: upcomingEvents,
     calendarFor: calendarFor,
+    calendarForCourse: calendarForCourse,
     addCalendarEvent: addCalendarEvent,
     removeCalendarEvent: removeCalendarEvent,
     ymd: function (d) { return ymd(d || new Date()); },
@@ -1713,6 +1780,15 @@ window.FT = (function () {
     updateBaeminItem: updateBaeminItem,
     removeBaeminItem: removeBaeminItem,
     closeBaeminOrder: closeBaeminOrder,
+    // 🧭 여행 가이드북
+    loadTravel: loadTravel,
+    travelLoaded: travelLoaded,
+    travelCourses: travelCourses,
+    travelMeta: travelMeta,
+    travelCourse: travelCourse,
+    travelCourseOfMessage: travelCourseOfMessage,
+    sendTravel: sendTravel,
+    familyRoomId: familyRoomId,
     // 액션
     joinFamily: joinFamily,
     updateProfile: updateProfile,

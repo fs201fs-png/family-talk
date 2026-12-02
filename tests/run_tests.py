@@ -762,6 +762,145 @@ def run():
         ctx7.close()
 
         # =====================================================
+        # 1-3. 🧭 여행 가이드북 55개 코스 · 가족톡 공유 · 가족 캘린더
+        # =====================================================
+        ctx8, tv = new_page(browser)
+        tv.goto(base)
+        tv.wait_for_selector("#login:not([hidden])", timeout=5000)
+        login(tv, "1234", "동경", "아빠")
+        tv.wait_for_timeout(600)
+        check("헤더 🧭 여행 바로가기 버튼", tv.is_visible(".travelbtn") and "여행" in tv.inner_text(".travelbtn"),
+              tv.inner_text(".travelbtn").replace("\n", " "))
+        check("헤더 여행·쿠팡 버튼 나란히(390px)",
+              tv.locator(".travelbtn").count() == 1 and tv.locator(".shopbtn").count() == 1)
+
+        tv.click(".travelbtn")
+        tv.wait_for_timeout(700)
+        check("1탭으로 여행 가이드북 열림",
+              tv.is_visible(".travel-view") and tv.inner_text(".appbar__title") == "여행 가이드북",
+              tv.inner_text(".appbar__title"))
+        cards = tv.locator(".travel-card").count()
+        check("55개 코스 카드 렌더", cards == 55, "%d개" % cards)
+        tab_texts = tv.eval_on_selector_all(".travel-tab", "e => e.map(x => x.innerText.replace(/\\n/g, ' ').trim())")
+        check("6개 카테고리 탭 + 코스 수",
+              tab_texts == ["전체 55", "국내 여행 11", "국외 여행 15", "프라이빗 캠핑 9", "아이와 함께 10", "케이블카 10"],
+              tab_texts)
+
+        def cat_count(cat):
+            tv.click('.travel-tab[data-id="%s"]' % cat)
+            tv.wait_for_timeout(260)
+            return tv.eval_on_selector_all(".travel-card",
+                                           "e => e.length"), tv.eval_on_selector_all(".travel-card",
+                                                                                   "e => Array.from(new Set(e.map(x => x.dataset.cat)))")
+
+        n_cable, cats_cable = cat_count("cablecar")
+        check("케이블카 탭 10개 코스만", n_cable == 10 and cats_cable == ["cablecar"], "%d개 %s" % (n_cable, cats_cable))
+        n_dom, _ = cat_count("domestic")
+        n_ovs, _ = cat_count("overseas")
+        n_camp, _ = cat_count("private-camping")
+        n_kids, _ = cat_count("kids")
+        check("국내 11 · 국외 15 · 캠핑 9 · 아이 10 필터",
+              (n_dom, n_ovs, n_camp, n_kids) == (11, 15, 9, 10), (n_dom, n_ovs, n_camp, n_kids))
+
+        tv.click('.travel-tab[data-id="all"]')
+        tv.wait_for_timeout(260)
+        tv.fill("#travel-q", "강원")
+        tv.wait_for_timeout(400)
+        found = tv.locator(".travel-card").count()
+        all_gangwon = tv.eval_on_selector_all(".travel-card", "e => e.every(x => x.innerText.indexOf('강원') >= 0)")
+        check("지역·테마 검색(강원)", 0 < found < 55 and all_gangwon,
+              "%d개 · %s" % (found, tv.inner_text("#travel-count")))
+        tv.fill("#travel-q", "")
+        tv.wait_for_timeout(350)
+        check("검색어 지우면 55개 복귀", tv.locator(".travel-card").count() == 55)
+
+        # --- 코스 상세: 추천 이유 · 일정 · 인원/교통별 견적 ---
+        tv.locator(".travel-card").first.click()
+        tv.wait_for_timeout(600)
+        check("코스 상세 시트 열림", tv.is_visible("#travel-sheet") and "강릉" in tv.inner_text(".tv-title"),
+              tv.inner_text(".tv-title"))
+        check("추천 이유 3건", tv.locator(".tv-why li").count() == 3, "%d건" % tv.locator(".tv-why li").count())
+        day_heads = tv.eval_on_selector_all(".tv-day__head b", "e => e.map(x => x.innerText)")
+        check("1일차·2일차 일정", day_heads == ["1일차", "2일차"], day_heads)
+        check("일정 항목 14곳", tv.locator(".tv-stop").count() == 14, "%d곳" % tv.locator(".tv-stop").count())
+        cost = tv.eval_on_selector_all(".tv-cost td",
+                                       "e => e.map(x => ({p: x.dataset.people, m: x.dataset.mode, t: x.innerText.replace(/\\n/g, ' ')}))")
+        check("견적 표 2인/4인 × 대중교통/자차 4칸",
+              [(c["p"], c["m"]) for c in cost] == [("2", "transit"), ("2", "car"), ("4", "transit"), ("4", "car")], cost)
+        check("2인 대중교통 354,900원 · 4인 709,800원 계산",
+              "354,900원" in cost[0]["t"] and "709,800원" in cost[2]["t"], [cost[0]["t"], cost[2]["t"]])
+        check("숙박은 인원에 맞게 자동 선택(4인 2실)", "1인 177,450원" in cost[2]["t"], cost[2]["t"])
+
+        # --- 가족톡 공유 ---
+        check("공유할 방 기본값 '우리 가족'",
+              tv.locator('.travel-room.is-active').count() == 1 and "우리 가족" in tv.inner_text(".travel-room.is-active"),
+              tv.inner_text(".travel-room.is-active"))
+        tv.click('[data-tact="travel-share"]')
+        tv.wait_for_timeout(700)
+        shared = tv.evaluate("""() => { const m = FT.state.messages.filter(x => x.type === 'travel').slice(-1)[0];
+                    return m ? {room: m.roomId, course: (m.travel || {}).courseId, text: m.text,
+                                preview: FT.previewOf(m)} : null; }""")
+        check("💬 가족톡에 공유 → travel 메시지",
+              shared and shared["room"] == "r_family" and shared["course"] == "gangneung-winter-sea" and
+              "강릉" in shared["text"], shared)
+        check("공유 후 시트 닫힘 + 미리보기", tv.is_hidden("#travel-sheet") and
+              "[여행]" in (shared or {}).get("preview", ""), (shared or {}).get("preview"))
+
+        # --- 단톡방 카드 → 클릭 시 상세 ---
+        tv.click('.tab[data-tab="chats"]')
+        tv.wait_for_timeout(350)
+        tv.click(".chat-row")
+        tv.wait_for_selector(".chat.is-open", timeout=3000)
+        tv.wait_for_timeout(700)
+        check("단톡방 여행 코스 카드", tv.locator(".bubble--travel").count() == 1 and
+              "강릉 겨울바다" in tv.inner_text(".bubble--travel"),
+              tv.locator(".bubble--travel").count())
+        tv.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
+        tv.wait_for_timeout(350)
+        tv.locator(".tv-card__open").last.click()
+        tv.wait_for_timeout(600)
+        check("카드 클릭 → 같은 코스 상세 열림",
+              tv.is_visible("#travel-sheet") and "강릉 겨울바다" in tv.inner_text(".tv-title"),
+              tv.inner_text(".tv-title"))
+
+        # --- 가족 캘린더에 넣기 ---
+        tv.fill("#travel-date", "2026-12-20")
+        tv.click('[data-tact="travel-calendar"]')
+        tv.wait_for_timeout(700)
+        cal = tv.evaluate("""() => { const e = FT.state.calendarEvents.find(x => x.sourceCourseId === 'gangneung-winter-sea');
+                    return e ? {title: e.title, date: e.date, time: e.time, place: e.place, by: e.createdBy} : null; }""")
+        check("📅 가족 캘린더에 넣기",
+              cal and cal["date"] == "2026-12-20" and "강릉" in cal["title"] and cal["by"] == "m_dad", cal)
+        check("등록 후 ✅ 표시", tv.locator(".tv-done").count() == 1 and "12/20" in tv.inner_text(".tv-done"),
+              tv.inner_text(".tv-done") if tv.locator(".tv-done").count() else "")
+        sizes = overflow(tv)
+        check("여행 상세 시트 가로 오버플로 0px",
+              sizes["doc"] <= sizes["win"] and sizes["body"] <= sizes["win"], sizes)
+        tv.click('#travel-sheet [data-close-sheet]')
+        tv.wait_for_timeout(500)
+        tv.click("#chat-back")
+        tv.wait_for_timeout(400)
+
+        # 캘린더 탭에 등록한 여행 일정이 보이는지
+        tv.click('.tab[data-tab="calendar"]')
+        tv.wait_for_timeout(500)
+        tv.locator('.cal-cell[data-id="2026-12-20"]').first.click()
+        tv.wait_for_timeout(500)
+        check("가족 캘린더에 여행 일정 표시", "강릉 겨울바다" in tv.inner_text(".cal-view"),
+              tv.inner_text(".cal-view")[:80].replace("\n", " "))
+        tv.click('.tab[data-tab="family"]')
+        tv.wait_for_timeout(300)
+        tv.click(".travelbtn")
+        tv.wait_for_timeout(500)
+        sizes = overflow(tv)
+        check("여행 화면 가로 오버플로 0px",
+              sizes["doc"] <= sizes["win"] and sizes["body"] <= sizes["win"], sizes)
+        tv.click('[data-act="travel-back"]')
+        tv.wait_for_timeout(350)
+        check("뒤로 가기로 가족 탭 복귀", tv.is_visible("#view .me-card"), tv.inner_text(".appbar__title"))
+        ctx8.close()
+
+        # =====================================================
         # 2. 멀티탭 실시간 동기화 (BroadcastChannel + localStorage)
         # =====================================================
         ctx2, p1 = new_page(browser)
@@ -817,6 +956,15 @@ def run():
         except Exception:
             sync_bm = False
         check("배민 주문판 다른 탭 실시간 동기화", sync_bm)
+
+        # 여행 코스 공유 메시지도 다른 탭으로 동기화
+        p1.evaluate("() => FT.sendTravel('r_family', 'busan-songdo-cablecar')")
+        try:
+            p2.wait_for_function("() => FT.state.messages.some(m => m.type === 'travel' && (m.travel || {}).courseId === 'busan-songdo-cablecar')", timeout=4000)
+            sync_tv = True
+        except Exception:
+            sync_tv = False
+        check("여행 코스 카드 다른 탭 실시간 동기화", sync_tv)
         ctx2.close()
 
         # =====================================================
@@ -847,6 +995,18 @@ def run():
         check("PWA manifest", manifest_ok)
         sw = d.evaluate("async () => { const r = await navigator.serviceWorker.getRegistrations(); return r.length; }")
         check("서비스 워커 등록", sw >= 1, "등록 %d개" % sw)
+        tv_cache = d.evaluate("""async () => {
+              const reg = await navigator.serviceWorker.ready;
+              const names = await caches.keys();
+              for (const n of names) {
+                const c = await caches.open(n);
+                const keys = await c.keys();
+                if (keys.some(k => k.url.endsWith('/data/courses.json'))) return {cache: n, ok: true};
+              }
+              return {cache: names, ok: false};
+            }""")
+        check("여행 데이터 오프라인 캐시(family-talk-v4)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v4", tv_cache)
         ctx3.close()
 
         # =====================================================

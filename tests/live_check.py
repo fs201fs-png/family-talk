@@ -305,6 +305,81 @@ def main():
         page.click('#baemin-sheet [data-close-sheet]')
         page.wait_for_timeout(500)
 
+        # =====================================================
+        # 🧭 여행 가이드북 55개 코스 · 가족톡 공유 · 가족 캘린더 (라이브)
+        # =====================================================
+        page.click('.tab[data-tab="family"]')
+        page.wait_for_timeout(500)
+        check("라이브 헤더 🧭 여행 버튼", page.is_visible(".travelbtn"),
+              page.inner_text(".travelbtn").replace("\n", " "))
+        page.click(".travelbtn")
+        page.wait_for_timeout(1600)
+        check("라이브 1탭 여행 가이드북",
+              page.is_visible(".travel-view") and page.inner_text(".appbar__title") == "여행 가이드북",
+              page.inner_text(".appbar__title"))
+        live_cards = page.locator(".travel-card").count()
+        check("라이브 55개 코스 카드", live_cards == 55, "%d개" % live_cards)
+        live_tabs = page.eval_on_selector_all(".travel-tab", "e => e.map(x => x.innerText.replace(/\\n/g, ' ').trim())")
+        check("라이브 6개 카테고리 탭(케이블카 10 포함)",
+              live_tabs == ["전체 55", "국내 여행 11", "국외 여행 15", "프라이빗 캠핑 9", "아이와 함께 10", "케이블카 10"],
+              live_tabs)
+        page.click('.travel-tab[data-id="cablecar"]')
+        page.wait_for_timeout(500)
+        check("라이브 케이블카 필터 10개", page.locator(".travel-card").count() == 10,
+              "%d개" % page.locator(".travel-card").count())
+        page.click('.travel-tab[data-id="all"]')
+        page.wait_for_timeout(600)
+        page.wait_for_timeout(2000)
+        page.screenshot(path=os.path.join(SHOTS, "12-live-travel-tab.png"))
+        print("saved 12-live-travel-tab.png", flush=True)
+
+        # 코스 상세
+        page.locator(".travel-card").first.click()
+        page.wait_for_timeout(900)
+        check("라이브 코스 상세(추천 이유·일정·견적)",
+              page.is_visible("#travel-sheet") and page.locator(".tv-why li").count() >= 2 and
+              page.locator(".tv-day").count() >= 2 and page.locator(".tv-cost td").count() == 4,
+              page.inner_text(".tv-title"))
+        check("라이브 2인 대중교통 견적", "354,900원" in page.inner_text(".tv-cost"),
+              page.inner_text(".tv-cost").replace("\n", " ")[:80])
+
+        # 💬 가족톡에 공유
+        page.click('[data-tact="travel-share"]')
+        page.wait_for_timeout(900)
+        live_shared = page.evaluate("""() => { const m = FT.state.messages.filter(x => x.type === 'travel').slice(-1)[0];
+                    return m ? {room: m.roomId, course: (m.travel || {}).courseId} : null; }""")
+        check("라이브 💬 가족톡에 공유", bool(live_shared) and live_shared["room"] == "r_family", live_shared)
+
+        page.click('.tab[data-tab="chats"]')
+        page.wait_for_timeout(450)
+        page.click(".chat-row")
+        page.wait_for_selector(".chat.is-open", timeout=8000)
+        page.wait_for_timeout(1200)
+        check("라이브 단톡방 여행 코스 카드", page.locator(".bubble--travel").count() >= 1,
+              "%d개" % page.locator(".bubble--travel").count())
+        page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
+        page.wait_for_timeout(2600)
+        page.screenshot(path=os.path.join(SHOTS, "13-live-travel-share.png"))
+        print("saved 13-live-travel-share.png", flush=True)
+
+        # 카드 클릭 → 상세 → 📅 가족 캘린더 등록
+        page.locator(".tv-card__open").last.click()
+        page.wait_for_timeout(800)
+        check("라이브 카드 클릭 → 코스 상세", page.is_visible("#travel-sheet"), page.inner_text(".tv-title"))
+        page.fill("#travel-date", "2026-12-24")
+        page.click('[data-tact="travel-calendar"]')
+        page.wait_for_timeout(900)
+        live_cal = page.evaluate("""() => { const e = FT.state.calendarEvents.find(x => x.sourceCourseId);
+                    return e ? {title: e.title, date: e.date} : null; }""")
+        check("라이브 📅 가족 캘린더에 넣기", bool(live_cal) and live_cal["date"] == "2026-12-24", live_cal)
+        sizes = page.evaluate("() => ({doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth})")
+        check("라이브 여행 화면 가로 오버플로 0px",
+              sizes["doc"] <= sizes["win"] and sizes["body"] <= sizes["win"], sizes)
+        page.click('#travel-sheet [data-close-sheet]')
+        page.wait_for_timeout(500)
+        page.click("#chat-back")
+        page.wait_for_timeout(500)
+
         # PWA: manifest / 서비스 워커 / 아이콘
         manifest = page.evaluate("""async () => {
             const href = document.querySelector('link[rel=manifest]').href;
@@ -340,7 +415,7 @@ def main():
             const keys = await c.keys();
             const wanted = ['index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/stickers.js',
                             'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png',
-                            'assets/photos/dinner.jpg'];
+                            'assets/photos/dinner.jpg', 'data/courses.json'];
             const urls = keys.map(k => k.url);
             return {count: urls.length, missing: wanted.filter(w => !urls.some(u => u.endsWith('/' + w)))};
         }""")
