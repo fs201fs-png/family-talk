@@ -121,6 +121,10 @@ def main():
         page.wait_for_timeout(450)
         lc.check("공유 취소는 폴백하지 않음",
                  page.evaluate("() => (window.__copies || []).length") == 0)
+        # 폴백 안내 토스트가 사라진 뒤 화면을 찍는다
+        page.wait_for_function(
+            "() => { const t = document.querySelector('#toast'); return !t || t.hidden || !t.classList.contains('is-on'); }",
+            timeout=8000)
 
         # ---------- 5. 설정 시트 ----------
         page.evaluate("""() => { window.__shares = [];
