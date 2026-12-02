@@ -32,6 +32,9 @@ BAD_RESPONSES = []       # (context, status, url)
 CHECKS = []
 
 
+START = time.time()
+
+
 def check(name, cond, detail=""):
     CHECKS.append((name, bool(cond), detail))
     print(("PASS  " if cond else "FAIL  ") + name + (("  · " + str(detail)) if detail else ""), flush=True)
@@ -63,12 +66,12 @@ class Firestore:
         self.base = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents" % self.project
         self._token = None
 
-    def _req(self, url, method="GET", body=None):
+    def _req(self, url, method="GET", body=None, auth=True):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         if data is not None:
             req.add_header("Content-Type", "application/json")
-        if self.token:
+        if auth:
             req.add_header("Authorization", "Bearer " + self.token)
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
@@ -82,8 +85,8 @@ class Firestore:
         if not self._token:
             status, out = self._req(
                 "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + self.api_key,
-                "POST", {})
-            if status != 200:
+                "POST", {}, auth=False)
+            if status != 200 or "idToken" not in out:
                 raise RuntimeError("익명 로그인 실패: %s %s" % (status, out))
             self._token = out["idToken"]
         return self._token
@@ -255,7 +258,7 @@ def main():
               "가족에게 받은 초대코드를 입력하세요" in hint_text and CODE not in page.inner_text("#login")
               and "1234" not in hint_text, hint_text)
         page.screenshot(path=os.path.join(SHOTS, "04-live-login.png"))
-        print("saved 04-live-login.png", flush=True)
+        print("saved 04-live-login.png · +%ds" % (time.time()-START), flush=True)
 
         # 잘못된 코드 차단 → 올바른 코드로 입장
         page.fill("#code-input", "0000")
@@ -303,7 +306,7 @@ def main():
               if (t) box.scrollTop += t.getBoundingClientRect().top - box.getBoundingClientRect().top - 8; }""")
         page.wait_for_timeout(900)
         page.screenshot(path=os.path.join(SHOTS, "05-live-chatroom.png"))
-        print("saved 05-live-chatroom.png", flush=True)
+        print("saved 05-live-chatroom.png · +%ds" % (time.time()-START), flush=True)
 
         # =====================================================
         # 3. 🔥 두 브라우저 컨텍스트 실시간 동기화 (A=동경 ↔ B=미숙)
@@ -385,7 +388,7 @@ def main():
         except Exception as exc:  # noqa: BLE001
             print("composite failed:", exc, flush=True)
             page.screenshot(path=os.path.join(SHOTS, "14-live-firebase-sync.png"))
-        print("saved 14-live-firebase-sync.png", flush=True)
+        print("saved 14-live-firebase-sync.png · +%ds" % (time.time()-START), flush=True)
 
         pageB.close()
         ctxB.close()
@@ -409,11 +412,11 @@ def main():
         page.fill("#acc-number", "123-456-789012")
         page.fill("#acc-holder", "최동경")
         page.click('[data-act="save-account"]')
-        page.wait_for_timeout(2600)
+        page.wait_for_timeout(1400)
         check("라이브 계좌 저장",
               page.evaluate("() => (FT.payAccountOf(FT.myId()) || {}).number") == "123-456-789012")
         page.screenshot(path=os.path.join(SHOTS, "06-live-pay-tab.png"))
-        print("saved 06-live-pay-tab.png", flush=True)
+        print("saved 06-live-pay-tab.png · +%ds" % (time.time()-START), flush=True)
 
         page.click('[data-act="open-allowance"]')
         page.wait_for_timeout(600)
@@ -433,9 +436,9 @@ def main():
         check("라이브 노란 봉투 말풍선", page.eval_on_selector_all(".bubble--pay", "e => e.length") >= 4,
               "%d개" % page.eval_on_selector_all(".bubble--pay", "e => e.length"))
         page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
-        page.wait_for_timeout(2600)
+        page.wait_for_timeout(1400)
         page.screenshot(path=os.path.join(SHOTS, "07-live-pay-bubble.png"))
-        print("saved 07-live-pay-bubble.png", flush=True)
+        print("saved 07-live-pay-bubble.png · +%ds" % (time.time()-START), flush=True)
 
         page.fill("#msg-input", "https://www.instagram.com/p/CxAbCdEf/ 하은이 생일 사진")
         page.click("#btn-send")
@@ -444,16 +447,16 @@ def main():
                              {"name": "가족여행_계획.pdf", "mimeType": "application/pdf",
                               "buffer": b"%PDF-1.4\n% family trip plan\n" * 120})
         page.wait_for_timeout(1400)
+        badges = page.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText).join(',')")
         check("라이브 인스타 링크 카드",
-              page.eval_on_selector_all(".bubble--link", "e => e.length") >= 1 and
-              "Instagram" in page.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText).join(','))")
+              page.eval_on_selector_all(".bubble--link", "e => e.length") >= 1 and "Instagram" in badges, badges)
         check("라이브 파일 카드",
               page.eval_on_selector_all(".bubble--file", "e => e.length") >= 1 and
               page.get_attribute(".file-card", "download") == "가족여행_계획.pdf")
         page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
-        page.wait_for_timeout(2600)
+        page.wait_for_timeout(1400)
         page.screenshot(path=os.path.join(SHOTS, "08-live-share-link-file.png"))
-        print("saved 08-live-share-link-file.png", flush=True)
+        print("saved 08-live-share-link-file.png · +%ds" % (time.time()-START), flush=True)
 
         page.click("#chat-back")
         page.wait_for_timeout(500)
@@ -483,7 +486,7 @@ def main():
         page.click("#chat-back")
         page.wait_for_timeout(500)
         page.click('.tab[data-tab="calendar"]')
-        page.wait_for_timeout(2700)
+        page.wait_for_timeout(1800)
         check("라이브 가족 캘린더", page.is_visible(".cal-view") and
               page.eval_on_selector_all(".cal-cell__dot", "e => e.length") >= 3,
               "점 %d개" % page.eval_on_selector_all(".cal-cell__dot", "e => e.length"))
@@ -500,7 +503,7 @@ def main():
                 cell.first.click()
                 page.wait_for_timeout(1200)
         page.screenshot(path=os.path.join(SHOTS, "09-live-calendar.png"))
-        print("saved 09-live-calendar.png", flush=True)
+        print("saved 09-live-calendar.png · +%ds" % (time.time()-START), flush=True)
 
         # =====================================================
         # 5. 🛒 쿠팡 장바구니 · 🛵 배민 주문판
@@ -522,9 +525,9 @@ def main():
         check("라이브 장바구니·택배 보드 품목",
               page.eval_on_selector_all(".shop-item", "e => e.length") >= 3,
               "%d개" % page.eval_on_selector_all(".shop-item", "e => e.length"))
-        page.wait_for_timeout(2400)
+        page.wait_for_timeout(1200)
         page.screenshot(path=os.path.join(SHOTS, "10-live-coupang-cart.png"))
-        print("saved 10-live-coupang-cart.png", flush=True)
+        print("saved 10-live-coupang-cart.png · +%ds" % (time.time()-START), flush=True)
 
         open_family_room(page)
         page.wait_for_timeout(600)
@@ -574,9 +577,9 @@ def main():
               page.locator('[data-act="open-baemin-app"]').count() == 1 and
               page.locator('[data-act="open-baemin-app"]').get_attribute("data-fallback") == "https://www.baemin.com/")
         page.evaluate("() => { const s = document.querySelector('#baemin-body'); if (s) s.scrollTop = 0; }")
-        page.wait_for_timeout(2400)
+        page.wait_for_timeout(1200)
         page.screenshot(path=os.path.join(SHOTS, "11-live-baemin-order.png"))
-        print("saved 11-live-baemin-order.png", flush=True)
+        print("saved 11-live-baemin-order.png · +%ds" % (time.time()-START), flush=True)
         page.click('#baemin-sheet [data-close-sheet]')
         page.wait_for_timeout(500)
 
@@ -604,9 +607,9 @@ def main():
               "%d개" % page.locator(".travel-card").count())
         page.click('.travel-tab[data-id="all"]')
         page.wait_for_timeout(600)
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(800)
         page.screenshot(path=os.path.join(SHOTS, "12-live-travel-tab.png"))
-        print("saved 12-live-travel-tab.png", flush=True)
+        print("saved 12-live-travel-tab.png · +%ds" % (time.time()-START), flush=True)
 
         page.locator(".travel-card").first.click()
         page.wait_for_timeout(900)
@@ -627,9 +630,9 @@ def main():
         check("라이브 단톡방 여행 코스 카드", page.locator(".bubble--travel").count() >= 1,
               "%d개" % page.locator(".bubble--travel").count())
         page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
-        page.wait_for_timeout(2600)
+        page.wait_for_timeout(1400)
         page.screenshot(path=os.path.join(SHOTS, "13-live-travel-share.png"))
-        print("saved 13-live-travel-share.png", flush=True)
+        print("saved 13-live-travel-share.png · +%ds" % (time.time()-START), flush=True)
 
         page.locator(".tv-card__open").last.click()
         page.wait_for_timeout(800)
@@ -670,11 +673,16 @@ def main():
               [(i["src"].split("/family-talk/")[-1], i["status"]) for i in manifest["icons"]])
 
         sw = page.evaluate("""async () => {
-            const reg = await navigator.serviceWorker.ready;
-            return {active: reg.active ? reg.active.scriptURL : null,
-                    scope: reg.scope,
-                    cached: caches.keys()};
+            const regs = await navigator.serviceWorker.getRegistrations();
+            const reg = await Promise.race([
+                navigator.serviceWorker.ready,
+                new Promise(r => setTimeout(() => r(null), 12000))
+            ]);
+            return {count: regs.length, active: reg && reg.active ? reg.active.scriptURL : null,
+                    scope: reg ? reg.scope : null,
+                    cached: await caches.keys()};
         }""")
+        check("서비스 워커 등록", (sw.get("count") or 0) >= 1, "%s개" % sw.get("count"))
         check("서비스 워커 활성", sw["active"] == URL + "sw.js", sw["active"])
         check("SW 범위 = /family-talk/", sw["scope"] == URL, sw["scope"])
         check("SW 캐시 버전 family-talk-v5", "family-talk-v5" in (sw["cached"] or []), sw["cached"])
@@ -729,7 +737,7 @@ def main():
     check("페이지 에러 0건", not PAGE_ERRORS, PAGE_ERRORS[:3])
 
     passed = sum(1 for _, ok, _ in CHECKS if ok)
-    print("\n최종: %d/%d 통과" % (passed, len(CHECKS)))
+    print("\n최종: %d/%d 통과 (%.0f초)" % (passed, len(CHECKS), time.time() - START))
     return 0 if passed == len(CHECKS) else 1
 
 

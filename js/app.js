@@ -3120,9 +3120,12 @@
     FT.onTyping(onTyping);
 
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
-      window.addEventListener('load', function () {
+      const registerSW = function () {
         navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시는 있으면 좋은 정도 */ });
-      });
+      };
+      // firebase 모드에서는 초기 동기화가 길어 load 이벤트를 놓칠 수 있으니 상태를 보고 등록한다
+      if (document.readyState === 'complete') registerSW();
+      else window.addEventListener('load', registerSW);
     }
   }
 
