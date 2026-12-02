@@ -153,7 +153,8 @@ python3 family-talk/tests/live_check.py
 ```
 
 빈 가족방(예시 데이터를 비운 라이브) 검증 — 대화·페이·일정·장바구니·배민 0건, 두 컨텍스트 실시간 전송,
-새로고침 후에도 예시 데이터가 다시 채워지지 않는지 확인하고 `screenshots/15-live-clean-room.png` 를 남깁니다:
+**1.5MB 파일 청크 전송·상대 조립·삭제**, 예전 시드 캐시가 있는 폰이 가족방을 다시 채우지 않는지까지 확인하고
+`screenshots/15-live-clean-room.png` 를 남깁니다:
 
 ```bash
 LD_LIBRARY_PATH=/workspace/.sysroot/usr/lib/x86_64-linux-gnu \
