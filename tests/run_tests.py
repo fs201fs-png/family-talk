@@ -64,6 +64,37 @@ def login(page, code, name, role):
     page.wait_for_timeout(450)
 
 
+def logout(page):
+    """설정의 '이 기기에서 나가기'와 같은 효과 — 저장된 자동 입장 정보까지 지운다."""
+    page.evaluate("() => { FT.logout(); }")
+    page.reload()
+
+
+DEMO_INIT = """try {
+        window.FT_CONFIG = Object.assign({ MODE: 'demo', FAMILY_CODE: '1234' }, window.FT_CONFIG || {});
+    } catch (e) {}"""
+
+# 재접속 자동 입장 중 초대코드 화면이 번쩍였는지 감시 (main이 뜨기 전에 #login이 보이면 기록)
+FLASH_WATCH = """
+window.__ftFlash = { loginVisible: false, frames: 0 };
+(function tick() {
+  try {
+    const l = document.querySelector('#login');
+    const m = document.querySelector('#main');
+    const mainShown = m && !m.hidden;
+    if (l && !l.hidden && !mainShown) {
+      const cs = getComputedStyle(l);
+      if (cs.visibility !== 'hidden' && cs.display !== 'none' && l.getClientRects().length > 0) {
+        window.__ftFlash.loginVisible = true;
+      }
+    }
+  } catch (e) {}
+  window.__ftFlash.frames++;
+  if (window.__ftFlash.frames < 900) requestAnimationFrame(tick);
+})();
+"""
+
+
 def overflow(page):
     return page.evaluate(
         "() => ({doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth})"
@@ -253,8 +284,7 @@ def run():
         check("새로고침 후 세션 유지", page.is_visible("#main"))
 
         # 게이트 유지 확인: 세션 비우고 다시 로그인
-        page.evaluate("sessionStorage.clear()")
-        page.reload()
+        logout(page)
         page.wait_for_selector("#login:not([hidden])", timeout=5000)
         page.wait_for_timeout(300)
         login(page, "1234", "동경", "아빠")
@@ -409,8 +439,7 @@ def run():
               toss.first.get_attribute("href") if toss.count() else "")
 
         # --- 정산 완료 체크(다른 가족) ---
-        pp.evaluate("sessionStorage.clear()")
-        pp.reload()
+        logout(pp)
         pp.wait_for_selector("#login:not([hidden])", timeout=5000)
         login(pp, "1234", "미숙", "엄마")
         pp.wait_for_timeout(400)
@@ -429,8 +458,7 @@ def run():
                             const me = e.participants.find(p => p.memberId === 'm_mom'); return !!me.paidAt; }""")
             check("정산 완료 체크 저장", mom_paid)
 
-        pp.evaluate("sessionStorage.clear()")
-        pp.reload()
+        logout(pp)
         pp.wait_for_selector("#login:not([hidden])", timeout=5000)
         login(pp, "1234", "동경", "아빠")
         pp.wait_for_timeout(400)
@@ -918,9 +946,12 @@ def run():
 
         p2 = ctx2.new_page()
         p2.goto(base)
-        p2.wait_for_selector("#login:not([hidden])", timeout=5000)
-        login(p2, "1234", "미숙", "엄마")
+        # 같은 기기(같은 localStorage)의 새 탭 — 초대코드 없이 같은 가족으로 자동 입장
+        p2.wait_for_selector("#main:not([hidden])", timeout=6000)
         p2.wait_for_timeout(300)
+        check("같은 기기 새 탭은 같은 프로필로 자동 입장",
+              p2.evaluate("() => FT.me() ? FT.me().name : ''") == "동경",
+              p2.evaluate("() => FT.me() ? FT.me().name : ''"))
         p2.click('.tab[data-tab="chats"]')
         p2.click(".chat-row")
         p2.wait_for_selector(".chat.is-open", timeout=3000)
@@ -1009,8 +1040,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v7)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v7", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v8)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v8", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1122,6 +1153,78 @@ def run():
               fb.locator(".bubble--file").count() >= 1 and "중간파일.pdf" in fb.inner_text("#messages"),
               "%d개" % fb.locator(".bubble--file").count())
         ctx5.close()
+
+        # =====================================================
+        # 3-2. 재접속 자동 입장 — 앱을 다시 열어도 초대코드 화면 없이 입장
+        # =====================================================
+        al_ctx, al = new_page(browser)
+        al.goto(base)
+        al.wait_for_selector("#login:not([hidden])", timeout=5000)
+        check("처음에는 초대코드 화면", al.is_visible("#login") and al.is_hidden("#main"))
+        login(al, "1234", "동경", "아빠")
+        al.wait_for_timeout(500)
+        saved = al.evaluate("() => localStorage.getItem('familytalk.session.v2')")
+        check("입장 정보를 localStorage에 저장(자동 입장 준비)",
+              bool(saved) and '"memberId"' in (saved or "") and '"name"' in (saved or ""),
+              (saved or "")[:70])
+        check("예전 sessionStorage 세션 키는 쓰지 않음",
+              al.evaluate("() => sessionStorage.getItem('familytalk.session.v1')") is None)
+
+        # (1) 새 탭 = 앱을 다시 연 것과 같은 상태 (sessionStorage는 비어 있음)
+        al2 = al_ctx.new_page()
+        al2.add_init_script(FLASH_WATCH)
+        al2.goto(base)
+        al2.wait_for_selector("#main:not([hidden])", timeout=6000)
+        al2.wait_for_timeout(300)
+        check("새 탭 재접속: 초대코드 없이 자동 입장",
+              al2.is_visible("#main") and not al2.is_visible("#login"),
+              "login=%s main=%s" % (al2.is_visible("#login"), al2.is_visible("#main")))
+        check("자동 입장 프로필 유지(동경·아빠)",
+              al2.evaluate("() => { const m = FT.me(); return m ? m.name + '/' + m.role : ''; }") == "동경/아빠",
+              al2.evaluate("() => { const m = FT.me(); return m ? m.name + '/' + m.role : ''; }"))
+        check("자동 입장 중 초대코드 화면 깜꺼임 없음",
+              al2.evaluate("() => !(window.__ftFlash && window.__ftFlash.loginVisible)"))
+
+        # (2) 새로고침도 그대로
+        al2.reload()
+        al2.wait_for_selector("#main:not([hidden])", timeout=6000)
+        check("새로고침 후에도 자동 입장", al2.is_visible("#main") and not al2.is_visible("#login"))
+
+        # (3) 브라우저를 완전히 꺼다 연 것(저장소만 남기고 새 컨텍스트)
+        state = al_ctx.storage_state()
+        al3_ctx = browser.new_context(viewport=MOBILE, locale="ko-KR", storage_state=state)
+        al3_ctx.add_init_script(DEMO_INIT)
+        al3_ctx.add_init_script(FLASH_WATCH)
+        al3 = al3_ctx.new_page()
+        al3.on("pageerror", lambda e: PAGE_ERRORS.append(str(e)))
+        al3.on("console", lambda m: CONSOLE_ERRORS.append(m.text) if m.type == "error" else None)
+        al3.goto(base)
+        al3.wait_for_selector("#main:not([hidden])", timeout=6000)
+        check("앱 재실행 상태(새 컨텍스트)에서도 자동 입장",
+              al3.is_visible("#main") and not al3.is_visible("#login"),
+              "login=%s main=%s" % (al3.is_visible("#login"), al3.is_visible("#main")))
+        al3_ctx.close()
+
+        # (4) '나가기'를 눌렀을 때만 초대코드 화면으로
+        al2.click('.appbar [data-act="open-settings"]')
+        al2.wait_for_timeout(500)
+        al2.once("dialog", lambda d: d.accept())
+        al2.click('#settings-body [data-act="logout"]')
+        al2.wait_for_selector("#login:not([hidden])", timeout=6000)
+        al2.wait_for_timeout(300)
+        check("나가기 후 초대코드 화면", al2.is_visible("#login") and al2.is_hidden("#main"))
+        check("나가기 후 저장된 입장 정보 삭제",
+              al2.evaluate("() => localStorage.getItem('familytalk.session.v2')") is None)
+        al2.reload()
+        al2.wait_for_selector("#login:not([hidden])", timeout=5000)
+        check("나가기 후 새로고침에도 자동 입장 없음", al2.is_visible("#login") and al2.is_hidden("#main"))
+        login(al2, "1234", "미숙", "엄마")
+        al2.wait_for_timeout(400)
+        check("나가기 후 다시 로그인하면 그 프로필로 입장",
+              al2.is_visible("#main") and
+              al2.evaluate("() => { const m = FT.me(); return m ? m.name : ''; }") == "미숙",
+              al2.evaluate("() => { const m = FT.me(); return m ? m.name : ''; }"))
+        al_ctx.close()
 
         # =====================================================
         # 4. 스크린샷 (390×844, 2배 해상도)

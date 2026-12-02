@@ -3150,6 +3150,13 @@
     renderStickerGrid();
     updateSendState();
 
+    // 이 기기에서 마지막으로 입장한 가족이 있으면, 가족방을 읽어 오는 동안
+    // 초대코드 입력창이 번쩍이지 않도록 안내 화면을 띄워 둔다 (index.html 인라인 스크립트가 ft-auto를 먼저 붙임).
+    const autoLogin = typeof FT.hasSavedSession === 'function' && FT.hasSavedSession();
+    if (autoLogin) document.documentElement.classList.add('ft-auto');
+    const bootText = $('#boot-text');
+    if (autoLogin && bootText) bootText.textContent = '가족방으로 들어가는 중이에요…';
+
     // 가족방(Firestore)을 읽기 전에 입장하면 로컬 데이터가 가족방을 덮어쓸 수 있으니,
     // 연결이 준비될 때까지 입장 버튼을 잠시 막아 둔다.
     const joinBtn = $('#join-btn');
@@ -3167,6 +3174,18 @@
       if (joinBtn) joinBtn.disabled = false;
     }
 
+    // 가족방을 읽어 온 뒤 저장된 입장 정보로 자동 입장 (나가기를 누른 적이 있으면 저장값이 없다)
+    if (!FT.myId() && typeof FT.restoreSession === 'function') {
+      try {
+        if (FT.restoreSession()) {
+          const who = FT.me();
+          if (who) toast(who.role + ' ' + who.name + '님, 어서 오세요!');
+        }
+      } catch (err) {
+        console.warn('[가족톡] 자동 입장 실패', err);
+      }
+    }
+
     const hint = $('#login-hint');
     if (hint) {
       if (isFirebaseMode()) {
@@ -3177,6 +3196,7 @@
       }
     }
 
+    document.documentElement.classList.remove('ft-auto');
     if (FT.myId()) enterApp(); else showLogin();
 
     unsubState = FT.subscribe(function (state, meta) {

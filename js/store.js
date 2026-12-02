@@ -8,9 +8,12 @@ window.FT = (function () {
   'use strict';
 
   const STATE_KEY = 'familytalk.state.v1';
-  const SESSION_KEY = 'familytalk.session.v1';
+  // 로그인(입장) 기억 — 앱을 닫았다 다시 열어도 자동 입장되도록 localStorage에 남긴다.
+  // (예전에는 sessionStorage라서 탭/앱을 닫으면 사라져 매번 초대코드를 다시 입력해야 했다)
+  const SESSION_KEY = 'familytalk.session.v2';
+  const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.4.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -377,14 +380,90 @@ window.FT = (function () {
   }
 
   /* ---------------- 세션 ---------------- */
-  function getSession() {
-    const raw = safeGet(sessionStorage, SESSION_KEY);
-    if (!raw) return null;
-    try {
-      const s = JSON.parse(raw);
-      if (s && s.memberId && state && state.members.some(function (m) { return m.id === s.memberId; })) return s;
-    } catch (e) {}
+  /* 저장된 입장 정보(회원 id·이름·역할·초대코드)를 읽는다. 값 검증은 하지 않는다. */
+  function readSession() {
+    const raw = safeGet(localStorage, SESSION_KEY);
+    if (raw) {
+      try {
+        const s = JSON.parse(raw);
+        if (s && typeof s === 'object') return s;
+      } catch (e) { /* 손상된 값은 무시 */ }
+    }
+    // 이전 버전(sessionStorage)으로 로그인한 탭이라면 한 번 옮겨 담는다
+    const legacy = safeGet(sessionStorage, LEGACY_SESSION_KEY);
+    if (legacy) {
+      try {
+        const s = JSON.parse(legacy);
+        if (s && typeof s === 'object') return s;
+      } catch (e) {}
+    }
     return null;
+  }
+
+  function saveSession(session) {
+    safeSet(localStorage, SESSION_KEY, JSON.stringify(session));
+    // 옛 키가 남아 있으면 지워 둔다 (다음에 다른 값으로 덮어쓰지 않도록)
+    try { sessionStorage.removeItem(LEGACY_SESSION_KEY); } catch (e) {}
+  }
+
+  /* 저장된 이름·역할로 지금 가족방의 멤버를 다시 찾는다.
+     (가족방을 새로 만들었거나 기기마다 멤버 id가 달라도 같은 사람으로 입장) */
+  function matchMember(session) {
+    if (!state || !Array.isArray(state.members) || !session) return null;
+    if (session.memberId) {
+      const byId = state.members.find(function (m) { return m.id === session.memberId; });
+      if (byId) return byId;
+    }
+    if (!session.name) return null;
+    const sameRole = state.members.find(function (m) {
+      return m.name === session.name && (!session.role || m.role === session.role);
+    });
+    return sameRole || state.members.find(function (m) { return m.name === session.name; }) || null;
+  }
+
+  function getSession() {
+    const s = readSession();
+    if (!s) return null;
+    const member = matchMember(s);
+    if (!member) return null;
+    if (member.id !== s.memberId) {
+      // 멤버 id가 바뀐 경우(방 재생성 등) 저장값을 새 id로 맞춰 둔다
+      s.memberId = member.id;
+      s.name = member.name;
+      s.role = member.role;
+      saveSession(s);
+    }
+    return s;
+  }
+
+  /* 앱을 다시 열었을 때 자동 입장. 저장된 입장 정보가 없으면 null. */
+  function restoreSession() {
+    const s = readSession();
+    if (!s) return null;
+    const member = matchMember(s);
+    if (member) {
+      saveSession({
+        memberId: member.id,
+        name: member.name,
+        role: member.role,
+        code: String(state.inviteCode),
+        joinedAt: s.joinedAt || Date.now(),
+        restoredAt: Date.now()
+      });
+      return member;
+    }
+    // 멤버 목록에 없으면(가족방 초기화·다른 기기) 저장된 이름으로 다시 입장시킨다
+    if (s.name) {
+      const result = joinFamily(state.inviteCode, s.name, s.role || '가족');
+      if (result.ok) return result.member;
+    }
+    return null;
+  }
+
+  /* 초기화 전에도 "자동 입장할 사람이 있는지"를 알 수 있게 (로그인 화면 깜빡임 방지) */
+  function hasSavedSession() {
+    const s = readSession();
+    return !!(s && s.memberId && s.name);
   }
   function myId() {
     const s = getSession();
@@ -531,7 +610,13 @@ window.FT = (function () {
       });
     }
 
-    safeSet(sessionStorage, SESSION_KEY, JSON.stringify({ memberId: member.id, joinedAt: Date.now() }));
+    saveSession({
+      memberId: member.id,
+      name: member.name,
+      role: member.role,
+      code: String(state.inviteCode),
+      joinedAt: Date.now()
+    });
     persist();
     emit({ joined: true });
 
@@ -543,7 +628,8 @@ window.FT = (function () {
   }
 
   function logout() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(LEGACY_SESSION_KEY); } catch (e) {}
   }
 
   function updateProfile(patch) {
@@ -551,6 +637,12 @@ window.FT = (function () {
     if (!m) return false;
     if (typeof patch.name === 'string' && patch.name.trim()) m.name = patch.name.trim().slice(0, 10);
     if (typeof patch.status === 'string') m.status = patch.status.trim().slice(0, 40);
+    const s = readSession();
+    if (s && s.memberId === m.id) {
+      s.name = m.name;
+      s.role = m.role;
+      saveSession(s);
+    }
     persist();
     emit({});
     if (remote) remote.saveMember(m).catch(function () {});
@@ -563,6 +655,8 @@ window.FT = (function () {
       return { ok: false, error: '초대코드는 공백 없이 4~8자리로 정해 주세요.' };
     }
     state.inviteCode = next;
+    const s = readSession();
+    if (s) { s.code = next; saveSession(s); }
     persist();
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
@@ -1814,10 +1908,12 @@ window.FT = (function () {
     ready: function () { return remote ? remoteReady : true; },
     remoteNotice: function () { return remoteNotice; },
     tabId: function () { return tabId; },
-    // 세션
+    // 세션 (로그인 기억 — 앱을 다시 열어도 자동 입장)
     myId: myId,
     me: me,
     logout: logout,
+    restoreSession: restoreSession,
+    hasSavedSession: hasSavedSession,
     // 조회
     getRoom: getRoom,
     roomMembers: roomMembers,

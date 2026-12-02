@@ -13,8 +13,28 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/styles.css">
+<script>
+  /* 이 기기에서 마지막으로 입장한 가족이 있으면, 초대코드 화면 대신 안내 화면을 먼저 보여 준다.
+     (가족방 연결·자동 입장이 끝나면 app.js가 ft-auto를 떼어 낸다) */
+  try {
+    if (localStorage.getItem('familytalk.session.v2') || sessionStorage.getItem('familytalk.session.v1')) {
+      document.documentElement.classList.add('ft-auto');
+    }
+  } catch (e) {}
+  /* 앱 스크립트가 아예 뜨지 못한 경우에도 화면에 갇히지 않도록 */
+  setTimeout(function () {
+    if (!window.FT || !window.FT.state) document.documentElement.classList.remove('ft-auto');
+  }, 10000);
+</script>
 </head>
 <body>
+
+<div id="boot" class="boot" aria-hidden="true">
+  <div class="boot__mark">
+    <svg viewBox="0 0 32 32" width="34" height="34"><path d="M16 4C8.8 4 3 8.9 3 15c0 3.4 1.8 6.4 4.6 8.4-.2 2-.9 3.6-1.9 4.9-.3.4 0 1 .5 1 2.8-.2 5-1.3 6.4-2.4 1.1.2 2.3.3 3.4.3 7.2 0 13-4.9 13-11S23.2 4 16 4Z" fill="#3C1E1E"/><path d="M16 19.6c-2.8-1.9-4.6-3.4-4.6-5.3 0-1.5 1.2-2.6 2.6-2.6.8 0 1.5.4 2 1 .5-.6 1.2-1 2-1 1.4 0 2.6 1.1 2.6 2.6 0 1.9-1.8 3.4-4.6 5.3Z" fill="#FEE500"/></svg>
+  </div>
+  <p class="boot__text" id="boot-text">가족방으로 들어가는 중이에요…</p>
+</div>
 
 <div id="shell" class="shell">
 
