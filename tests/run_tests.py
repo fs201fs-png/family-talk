@@ -265,6 +265,304 @@ def run():
         ctx.close()
 
         # =====================================================
+        # 1-2. 가족 페이 · 링크·파일 공유 · 가족 캘린더
+        # =====================================================
+        ctx6, pp = new_page(browser)
+        ctx6.grant_permissions(["clipboard-read", "clipboard-write"])
+        pp.goto(base)
+        pp.wait_for_selector("#login:not([hidden])", timeout=5000)
+        login(pp, "1234", "동경", "아빠")
+        pp.wait_for_timeout(400)
+
+        tabs = pp.eval_on_selector_all(".tab", "els => els.map(e => e.getAttribute('data-tab'))")
+        check("하단 탭 5개(가족·채팅·페이·캘린더·앨범)",
+              tabs == ["family", "chats", "pay", "calendar", "album"], tabs)
+
+        # --- 페이 탭 ---
+        pp.click('.tab[data-tab="pay"]')
+        pp.wait_for_timeout(350)
+        legal = pp.inner_text(".pay-legal")
+        check("페이 법적 고지(기록부·비 전자금융)", "기록부" in legal and "전자금융거래" in legal, legal[:40])
+        check("페이 잔액 카드", "내 가족 페이 잔액" in pp.inner_text(".pay-hero"),
+              pp.inner_text(".pay-hero__amount"))
+        check("이번 달 받은/보낸 요약",
+              "이번 달 받은 돈" in pp.inner_text(".pay-hero__month") and
+              "이번 달 보낸 돈" in pp.inner_text(".pay-hero__month"))
+        check("빠른 액션 3버튼", pp.eval_on_selector_all(".pay-action", "e => e.length") == 3)
+        check("거래 내역 목록", pp.eval_on_selector_all(".pay-item", "e => e.length") >= 2,
+              "%d건" % pp.eval_on_selector_all(".pay-item", "e => e.length"))
+
+        bal_before = pp.evaluate("() => FT.payBalance(FT.myId())")
+
+        # --- 계좌/토스 링크 저장 ---
+        pp.click('[data-act="open-account"]')
+        pp.wait_for_timeout(350)
+        check("송금 계좌 시트", pp.is_visible("#account-sheet"))
+        pp.click('[data-type="bank"]')
+        pp.fill("#acc-number", "123-456-789012")
+        pp.fill("#acc-holder", "최동경")
+        pp.click('[data-act="save-account"]')
+        pp.wait_for_timeout(450)
+        saved_acc = pp.evaluate("() => FT.payAccountOf(FT.myId())")
+        check("계좌 저장", saved_acc and saved_acc.get("number") == "123-456-789012", saved_acc)
+        check("페이 상단 내 계좌 표시", "123-456-789012" in pp.inner_text(".pay-account"))
+
+        # --- 용돈 보내기 ---
+        pp.click('[data-act="open-allowance"]')
+        pp.wait_for_timeout(350)
+        check("용돈 보내기 시트", pp.is_visible("#allowance-sheet"))
+        check("금액 빠른선택 1,000/5,000/10,000", pp.eval_on_selector_all('.pay-chip[data-amount]', "e => e.length") == 3)
+        pp.click('.pay-chip[data-pick="to"][data-id="m_mom"]')
+        pp.wait_for_timeout(200)
+        pp.click('.pay-chip[data-amount="10000"]')
+        pp.wait_for_timeout(200)
+        pp.click('.pay-chip[data-memo="생일 축하해 🎂"]')
+        pp.wait_for_timeout(200)
+        pp.click('[data-act="send-allowance"]')
+        pp.wait_for_timeout(500)
+        bal_after = pp.evaluate("() => FT.payBalance(FT.myId())")
+        check("용돈 보내면 잔액 반영", bal_after == bal_before - 10000, "%s → %s" % (bal_before, bal_after))
+        allow = pp.evaluate("""() => { const l = FT.state.payLedger.filter(e => e.kind === 'allowance');
+                     const e = l[l.length - 1]; return {to: e.toId, amount: e.amount, memo: e.memo, msg: !!e.messageId}; }""")
+        check("용돈 기록·봉투 메시지 생성",
+              allow["to"] == "m_mom" and allow["amount"] == 10000 and allow["msg"], allow)
+
+        # --- 미션 등록·완료 지급 ---
+        pp.click('[data-act="open-mission"]')
+        pp.wait_for_timeout(350)
+        pp.fill("#mission-title", "설거지 도와주기")
+        pp.fill("#mission-reward", "2000")
+        pp.click('.pay-chip[data-pick="assignee"][data-id="m_daughter"]')
+        pp.wait_for_timeout(200)
+        pp.click('[data-act="add-mission"]')
+        pp.wait_for_timeout(400)
+        mission = pp.evaluate("""() => { const l = FT.missionsOf('open').filter(m => m.title === '설거지 도와주기');
+                        return l.length ? l[0] : null; }""")
+        check("미션 등록", bool(mission) and mission["reward"] == 2000, mission)
+        bal_before_mission = pp.evaluate("() => FT.payBalance(FT.myId())")
+        pp.click('[data-act="done-mission"][data-id="%s"]' % mission["id"])
+        pp.wait_for_timeout(450)
+        bal_after_mission = pp.evaluate("() => FT.payBalance(FT.myId())")
+        check("미션 완료 시 자동 지급", bal_after_mission == bal_before_mission - 2000,
+              "%s → %s" % (bal_before_mission, bal_after_mission))
+        pp.click('#mission-sheet [data-close-sheet]')
+        pp.wait_for_timeout(300)
+
+        # --- N빵 정산 ---
+        pp.click('[data-act="open-split"]')
+        pp.wait_for_timeout(350)
+        pp.fill("#split-total", "40000")
+        pp.fill("#split-memo", "피자값 N빵")
+        pp.wait_for_timeout(250)
+        check("1인당 금액 자동 계산", "1인당 10,000원" in pp.inner_text("#split-body .pay-form__sum"),
+              pp.inner_text("#split-body .pay-form__sum"))
+        pp.click('[data-act="send-split"]')
+        pp.wait_for_timeout(500)
+        split = pp.evaluate("""() => { const l = FT.state.payLedger.filter(e => e.kind === 'split');
+                     const e = l[l.length - 1]; return {n: e.participants.length, total: e.total,
+                     paid: e.participants.filter(p => p.paidAt).length}; }""")
+        check("N빵 정산 봉투 생성(4명·40,000원)",
+              split["n"] == 4 and split["total"] == 40000 and split["paid"] == 1, split)
+
+        # --- 채팅방 봉투 카드 ---
+        pp.click('.tab[data-tab="chats"]')
+        pp.wait_for_timeout(250)
+        pp.click(".chat-row")
+        pp.wait_for_selector(".chat.is-open", timeout=3000)
+        pp.wait_for_timeout(600)
+        check("채팅방 노란 봉투 말풍선", pp.eval_on_selector_all(".bubble--pay", "e => e.length") >= 5,
+              "%d개" % pp.eval_on_selector_all(".bubble--pay", "e => e.length"))
+        check("봉투 카드 금액 표시", "40,000" in pp.locator(".bubble--pay").last.inner_text(),
+              pp.locator(".bubble--pay").last.inner_text()[:40])
+
+        copy_btn = pp.locator('[data-pay-act="copy-account"]').last
+        acc_value = copy_btn.get_attribute("data-acc")
+        copy_btn.click()
+        pp.wait_for_timeout(350)
+        clip = pp.evaluate("async () => await navigator.clipboard.readText()")
+        check("봉투 카드 계좌번호 원클릭 복사", clip == acc_value, "%s vs %s" % (clip, acc_value))
+
+        # --- 토스 링크 저장 → 봉투 카드 토스 버튼 ---
+        pp.click("#chat-back")
+        pp.wait_for_timeout(400)
+        pp.click('.tab[data-tab="pay"]')
+        pp.wait_for_timeout(250)
+        pp.click('[data-act="open-account"]')
+        pp.wait_for_timeout(350)
+        pp.click('[data-type="toss"]')
+        pp.fill("#acc-url", "https://toss.me/donggyeong")
+        pp.click('[data-act="save-account"]')
+        pp.wait_for_timeout(450)
+        check("토스 송금 링크 저장",
+              pp.evaluate("() => (FT.payAccountOf(FT.myId()) || {}).url") == "https://toss.me/donggyeong")
+        pp.click('.tab[data-tab="chats"]')
+        pp.wait_for_timeout(250)
+        pp.click(".chat-row")
+        pp.wait_for_selector(".chat.is-open", timeout=3000)
+        pp.wait_for_timeout(500)
+        toss = pp.locator('a.pay-card__link[href^="https://toss.me/"]')
+        check("봉투 카드 토스 송금 버튼", toss.count() >= 1 and toss.first.get_attribute("target") == "_blank",
+              toss.first.get_attribute("href") if toss.count() else "")
+
+        # --- 정산 완료 체크(다른 가족) ---
+        pp.evaluate("sessionStorage.clear()")
+        pp.reload()
+        pp.wait_for_selector("#login:not([hidden])", timeout=5000)
+        login(pp, "1234", "미숙", "엄마")
+        pp.wait_for_timeout(400)
+        pp.click('.tab[data-tab="chats"]')
+        pp.wait_for_timeout(250)
+        pp.click(".chat-row")
+        pp.wait_for_selector(".chat.is-open", timeout=3000)
+        pp.wait_for_timeout(600)
+        settle = pp.locator('[data-pay-act="settle"]')
+        check("참여 가족 '정산 완료' 버튼", settle.count() >= 1, "버튼 %d개" % settle.count())
+        if settle.count():
+            settle.first.click()
+            pp.wait_for_timeout(500)
+            mom_paid = pp.evaluate("""() => { const l = FT.state.payLedger.filter(e => e.kind === 'split');
+                            const e = l[l.length - 1];
+                            const me = e.participants.find(p => p.memberId === 'm_mom'); return !!me.paidAt; }""")
+            check("정산 완료 체크 저장", mom_paid)
+
+        pp.evaluate("sessionStorage.clear()")
+        pp.reload()
+        pp.wait_for_selector("#login:not([hidden])", timeout=5000)
+        login(pp, "1234", "동경", "아빠")
+        pp.wait_for_timeout(400)
+
+        # --- 링크 카드 ---
+        pp.click('.tab[data-tab="chats"]')
+        pp.wait_for_timeout(250)
+        pp.click(".chat-row")
+        pp.wait_for_selector(".chat.is-open", timeout=3000)
+        pp.wait_for_timeout(500)
+        pp.fill("#msg-input", "https://www.instagram.com/p/CxAbCdEf/ 하은이 생일 사진")
+        pp.click("#btn-send")
+        pp.wait_for_timeout(450)
+        check("인스타 링크 카드", pp.eval_on_selector_all(".bubble--link", "e => e.length") >= 1)
+        badge = pp.locator(".link-card").last.locator(".link-card__badge").inner_text()
+        check("Instagram 플랫폼 배지", badge == "Instagram", badge)
+        last_link = pp.locator("a.link-card").last
+        check("링크 카드 새 탭·noopener", last_link.get_attribute("target") == "_blank" and
+              "noopener" in (last_link.get_attribute("rel") or ""), last_link.get_attribute("rel"))
+        check("링크 카드 도메인 표시", "instagram.com" in last_link.inner_text(), last_link.inner_text()[:40])
+
+        pp.fill("#msg-input", "https://blog.naver.com/family/123 엄마가 쓴 글")
+        pp.click("#btn-send")
+        pp.wait_for_timeout(400)
+        badges = pp.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText)")
+        check("블로그 플랫폼 배지", "블로그" in badges, badges)
+
+        pp.fill("#msg-input", "https://youtu.be/abc123 가족 영상")
+        pp.click("#btn-send")
+        pp.wait_for_timeout(400)
+        badges = pp.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText)")
+        check("YouTube 플랫폼 배지", "YouTube" in badges, badges)
+
+        # + 메뉴 '링크 공유'로 보내기(기타 → 웹 링크)
+        pp.click("#btn-plus")
+        pp.wait_for_timeout(350)
+        attach_items = pp.inner_text("#attach-list")
+        check("+ 메뉴에 링크·파일·페이·일정",
+              "링크 공유" in attach_items and "파일 보내기" in attach_items and
+              "가족 페이 보내기" in attach_items and "일정 만들기" in attach_items)
+        pp.click('[data-attach="link"]')
+        pp.wait_for_timeout(500)
+        pp.fill("#link-url", "https://example.com/family-notice")
+        pp.fill("#link-memo", "가족 공지 링크")
+        pp.click('[data-act="send-link"]')
+        pp.wait_for_timeout(450)
+        badges = pp.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText)")
+        check("기타 링크는 웹 링크 배지", "웹 링크" in badges, badges)
+
+        # --- 파일 공유 ---
+        pdf = b"%PDF-1.4\n% test family file\n" * 80
+        pp.set_input_files("#file-input", {"name": "가족여행_계획.pdf", "mimeType": "application/pdf", "buffer": pdf})
+        pp.wait_for_timeout(800)
+        check("파일 카드 말풍선", pp.eval_on_selector_all(".bubble--file", "e => e.length") == 1)
+        file_text = pp.inner_text(".bubble--file")
+        check("파일명 표시", "가족여행_계획.pdf" in file_text, file_text.replace("\n", " "))
+        check("확장자 배지", pp.inner_text(".file-card__badge") == "PDF")
+        check("파일 용량 표시(KB)", "KB" in file_text or "B" in file_text, file_text.replace("\n", " "))
+        card = pp.locator(".file-card").last
+        check("파일 다운로드 속성", card.get_attribute("download") == "가족여행_계획.pdf")
+        try:
+            with pp.expect_download(timeout=5000) as dl:
+                card.scroll_into_view_if_needed()
+                card.click()
+            check("파일 다운로드 동작", dl.value.suggested_filename == "가족여행_계획.pdf",
+                  dl.value.suggested_filename)
+        except Exception as exc:  # noqa: BLE001
+            check("파일 다운로드 동작", False, str(exc)[:80])
+
+        # 2MB 초과 제한
+        pp.set_input_files("#file-input",
+                           {"name": "big.zip", "mimeType": "application/zip",
+                            "buffer": b"a" * (2 * 1024 * 1024 + 10)})
+        pp.wait_for_timeout(700)
+        check("2MB 초과 파일 제한 토스트", "2MB" in pp.inner_text("#toast"), pp.inner_text("#toast"))
+        check("2MB 초과 파일은 전송 안 됨", pp.eval_on_selector_all(".bubble--file", "e => e.length") == 1)
+
+        # --- 톡 일정 감지 ---
+        notice = pp.locator(".msg", has_text="할머니 생신 식사").last
+        sched_btn = notice.locator(".msg-sched")
+        check("일정 감지 버튼(시드 공지)", sched_btn.count() == 1 and "일정 등록" in sched_btn.inner_text(),
+              sched_btn.inner_text() if sched_btn.count() else "")
+        parsed = pp.evaluate("() => FT.detectSchedule('이번 주 토요일 저녁 6시, 할머니 생신 식사 — 송도 \"한상\"에서 모여요')")
+        check("한국어 일정 파싱(날짜·시간·장소)",
+              parsed and parsed["time"] == "18:00" and "한상" in parsed["place"] and parsed["title"] == "할머니 생신 식사",
+              parsed)
+        sched_btn.click()
+        pp.wait_for_timeout(600)
+        registered = pp.evaluate("""() => { const e = FT.state.calendarEvents.find(x => x.sourceMessageId === 'seed_notice');
+                        return e ? {title: e.title, date: e.date, time: e.time, place: e.place} : null; }""")
+        check("원탭 일정 등록", bool(registered) and registered["time"] == "18:00", registered)
+        check("버튼이 '캘린더 등록됨'으로 변경",
+              "캘린더 등록됨" in pp.locator(".msg", has_text="할머니 생신 식사").last.locator(".msg-sched").inner_text())
+
+        # --- 가족 캘린더 화면 ---
+        pp.click("#chat-back")
+        pp.wait_for_timeout(450)
+        pp.click('.tab[data-tab="calendar"]')
+        pp.wait_for_timeout(450)
+        check("캘린더 탭 진입", pp.is_visible(".cal-view") and "년" in pp.inner_text(".cal-head"))
+        check("월간 달력 날짜 셀", pp.eval_on_selector_all(".cal-cell:not(.is-empty)", "e => e.length") >= 28)
+        check("일정 있는 날 점 표시", pp.eval_on_selector_all(".cal-cell__dot", "e => e.length") >= 3,
+              "%d개" % pp.eval_on_selector_all(".cal-cell__dot", "e => e.length"))
+        check("다가오는 일정 목록", "할머니 생신 식사" in pp.inner_text(".cal-view"),
+              pp.inner_text(".cal-section-head"))
+        gcal = pp.locator(".cal-gcal").first.get_attribute("href")
+        check("Google 캘린더 내보내기 링크",
+              gcal and gcal.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE") and "text=" in gcal,
+              gcal[:70] if gcal else "")
+
+        # 수동 일정 추가 + 삭제
+        pp.click('[data-act="open-schedule"]')
+        pp.wait_for_timeout(400)
+        pp.fill("#sched-title", "가족 회의")
+        pp.fill("#sched-date", "2026-12-20")
+        pp.fill("#sched-time", "20:00")
+        pp.click('[data-act="save-schedule"]')
+        pp.wait_for_timeout(450)
+        before_del = pp.evaluate("() => FT.state.calendarEvents.length")
+        check("수동 일정 추가", before_del >= 4, "%d건" % before_del)
+        pp.click('.tab[data-tab="calendar"]')
+        pp.wait_for_timeout(300)
+        pp.click('[data-act="del-schedule"]')
+        pp.wait_for_timeout(450)
+        after_del = pp.evaluate("() => FT.state.calendarEvents.length")
+        check("일정 삭제", after_del == before_del - 1, "%d → %d" % (before_del, after_del))
+
+        sizes = overflow(pp)
+        check("캘린더 가로 오버플로 0px", sizes["doc"] <= sizes["win"], sizes)
+        pp.click('.tab[data-tab="pay"]')
+        pp.wait_for_timeout(300)
+        sizes = overflow(pp)
+        check("페이 가로 오버플로 0px", sizes["doc"] <= sizes["win"], sizes)
+        ctx6.close()
+
+        # =====================================================
         # 2. 멀티탭 실시간 동기화 (BroadcastChannel + localStorage)
         # =====================================================
         ctx2, p1 = new_page(browser)

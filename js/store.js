@@ -10,7 +10,7 @@ window.FT = (function () {
   const STATE_KEY = 'familytalk.state.v1';
   const SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -40,6 +40,77 @@ window.FT = (function () {
   }
   function safeSet(store, key, value) {
     try { store.setItem(key, value); return true; } catch (e) { return false; }
+  }
+  function fmtWon(n) {
+    const v = Math.round(Number(n) || 0);
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function fmtBytes(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b >= 1024 * 1024) return (Math.round((b / 1024 / 1024) * 10) / 10) + 'MB';
+    if (b >= 1024) return Math.round(b / 1024) + 'KB';
+    return Math.round(b) + 'B';
+  }
+  function splitShares(total, count) {
+    total = Math.max(0, Math.round(Number(total) || 0));
+    count = Math.max(1, Math.round(Number(count) || 1));
+    const base = Math.floor(total / count);
+    const rest = total - base * count;
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(base + (i < rest ? 1 : 0));
+    return out;
+  }
+
+  /* ---------------- 링크 카드 판별 ---------------- */
+  const LINK_PLATFORMS = [
+    { key: 'instagram', label: 'Instagram', match: function (h) {
+      return h === 'instagram.com' || h.slice(-14) === '.instagram.com';
+    } },
+    { key: 'blog', label: '블로그', match: function (h) {
+      return h === 'blog.naver.com' || h.slice(-15) === '.blog.naver.com' || h === 'naver.me' ||
+        h === 'tistory.com' || h.slice(-13) === '.tistory.com' ||
+        h === 'brunch.co.kr' || h.slice(-14) === '.brunch.co.kr';
+    } },
+    { key: 'youtube', label: 'YouTube', match: function (h) {
+      return h === 'youtube.com' || h.slice(-13) === '.youtube.com' || h === 'youtu.be';
+    } }
+  ];
+  function parseUrl(text) {
+    const hit = String(text || '').match(/https?:\/\/[^\s<>"']+/i);
+    if (!hit) return null;
+    try {
+      const u = new URL(hit[0]);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+      return u;
+    } catch (e) { return null; }
+  }
+  function detectLink(text) {
+    const u = parseUrl(text);
+    if (!u) return null;
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const platform = LINK_PLATFORMS.find(function (p) { return p.match(host); });
+    return {
+      url: u.href,
+      domain: host,
+      platform: platform ? platform.key : 'web',
+      label: platform ? platform.label : '웹 링크'
+    };
+  }
+
+  /* ---------------- 가족 캘린더 시드 ---------------- */
+  function seedCalendarEvents() {
+    const now = new Date();
+    const day = function (offset) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + offset);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+    return [
+      { id: 'seed_cal1', title: '하은 학원 데리러 가기', date: day(1), time: '19:00', place: '수학학원 앞',
+        memo: '', createdBy: 'm_dad', createdAt: Date.now(), sourceMessageId: null, roomId: 'r_m_dad_m_daughter' },
+      { id: 'seed_cal2', title: '준호 축구 경기', date: day(4), time: '10:00', place: '송도 운동장',
+        memo: '', createdBy: 'm_mom', createdAt: Date.now(), sourceMessageId: null, roomId: 'r_family' }
+    ];
   }
 
   /* ---------------- 시드 데이터 ---------------- */
@@ -98,6 +169,15 @@ window.FT = (function () {
       msg({ id: 'seed_m13', roomId: 'r_family', senderId: 'm_mom', createdAt: at(0, 8, 40), type: 'photo',
         image: 'assets/photos/cake.jpg', text: '하은이 생일 케이크 사진도 여기 모아두자 🎂', readBy: ['m_mom'] }),
 
+      /* --- 가족 페이 봉투 --- */
+      msg({ id: 'seed_paym1', roomId: 'r_family', senderId: 'm_mom', createdAt: at(-1, 20, 10), type: 'pay',
+        pay: { kind: 'allowance', entryId: 'seed_pay1', amount: 10000, memo: '생일 축하해 🎂' } }),
+      msg({ id: 'seed_paym3', roomId: 'r_family', senderId: 'm_dad', createdAt: at(-1, 21, 5), type: 'pay',
+        pay: { kind: 'split', entryId: 'seed_pay4', total: 30000, memo: '어제 피자값 N빵' } }),
+      msg({ id: 'seed_paym2', roomId: 'r_family', senderId: 'm_dad', createdAt: at(0, 8, 30), type: 'pay',
+        pay: { kind: 'allowance', entryId: 'seed_pay2', amount: 5000, memo: '심부름 고마워' },
+        readBy: ['m_dad', 'm_mom'] }),
+
       /* --- 엄마와 1:1 --- */
       msg({ id: 'seed_d1', roomId: 'r_m_dad_m_mom', senderId: 'm_mom', createdAt: at(-1, 19, 40),
         text: '오늘 몇 시쯤 들어와?' }),
@@ -117,8 +197,39 @@ window.FT = (function () {
         stickerId: 'good_puppy' })
     ].sort(function (a, b) { return a.createdAt - b.createdAt; });
 
+    const payAccounts = {
+      m_mom: { type: 'bank', bank: '국민은행', number: '000-0000-000000', holder: '김미숙', updatedAt: at(-9, 9, 0) }
+    };
+    const payLedger = [
+      { id: 'seed_pay1', kind: 'allowance', fromId: 'm_mom', toId: 'm_daughter', amount: 10000,
+        memo: '생일 축하해 🎂', roomId: 'r_family', messageId: 'seed_paym1',
+        createdAt: at(-1, 20, 10), transferredAt: at(-1, 20, 14) },
+      { id: 'seed_pay4', kind: 'split', fromId: 'm_dad', total: 30000, memo: '어제 피자값 N빵',
+        roomId: 'r_family', messageId: 'seed_paym3', createdAt: at(-1, 21, 5),
+        participants: [
+          { memberId: 'm_dad', amount: 10000, paidAt: at(-1, 21, 5) },
+          { memberId: 'm_mom', amount: 10000, paidAt: at(-1, 21, 22) },
+          { memberId: 'm_daughter', amount: 10000, paidAt: at(0, 8, 5) },
+          { memberId: 'm_son', amount: 10000, paidAt: null }
+        ] },
+      { id: 'seed_pay2', kind: 'allowance', fromId: 'm_dad', toId: 'm_son', amount: 5000,
+        memo: '심부름 고마워', roomId: 'r_family', messageId: 'seed_paym2',
+        createdAt: at(0, 8, 30), transferredAt: null },
+      { id: 'seed_pay3', kind: 'mission', fromId: 'm_mom', toId: 'm_son', amount: 3000,
+        memo: '분리수거 완료', roomId: 'r_family', messageId: null,
+        createdAt: at(0, 9, 0), transferredAt: at(0, 9, 1) }
+    ];
+    const missions = [
+      { id: 'seed_ms1', title: '분리수거', reward: 3000, assigneeId: 'm_son', createdBy: 'm_mom',
+        status: 'done', createdAt: at(-1, 19, 0), doneAt: at(0, 9, 0) },
+      { id: 'seed_ms2', title: '설거지', reward: 2000, assigneeId: 'm_daughter', createdBy: 'm_dad',
+        status: 'open', createdAt: at(0, 7, 30), doneAt: null },
+      { id: 'seed_ms3', title: '숙제 완료', reward: 5000, assigneeId: 'm_son', createdBy: 'm_mom',
+        status: 'open', createdAt: at(0, 8, 0), doneAt: null }
+    ];
+
     return {
-      version: 2,
+      version: 3,
       rev: 1,
       familyName: '우리 가족',
       inviteCode: '1234',
@@ -126,6 +237,10 @@ window.FT = (function () {
       rooms: rooms,
       messages: messages,
       pins: { r_family: 'seed_notice' },
+      payLedger: payLedger,
+      missions: missions,
+      payAccounts: payAccounts,
+      calendarEvents: seedCalendarEvents(),
       settings: { autoReply: true },
       createdAt: at(-30, 10, 0),
       updatedAt: Date.now()
@@ -138,9 +253,18 @@ window.FT = (function () {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.version >= 2 && Array.isArray(parsed.members)) return parsed;
+      if (parsed && parsed.version >= 2 && Array.isArray(parsed.members)) return normalize(parsed);
     } catch (e) { /* 손상된 저장값은 새로 만든다 */ }
     return null;
+  }
+
+  /* 예전 버전으로 저장된 상태에도 페이·공유 필드를 채워 넣는다 */
+  function normalize(s) {
+    if (!Array.isArray(s.payLedger)) s.payLedger = [];
+    if (!Array.isArray(s.missions)) s.missions = [];
+    if (!s.payAccounts || typeof s.payAccounts !== 'object') s.payAccounts = {};
+    if (!Array.isArray(s.calendarEvents)) s.calendarEvents = seedCalendarEvents();
+    return s;
   }
 
   function persist() {
@@ -236,6 +360,21 @@ window.FT = (function () {
     if (!message) return '';
     if (message.deleted) return '삭제된 메시지';
     if (message.type === 'photo') return message.text ? message.text : '사진';
+    if (message.type === 'pay') {
+      const p = message.pay || {};
+      const entry = payEntry(p.entryId);
+      const amount = entry ? (entry.kind === 'split' ? entry.total : entry.amount) : (p.amount || p.total || 0);
+      const memo = message.text || p.memo || '';
+      return '[페이] ' + fmtWon(amount) + '원' + (memo ? ' · ' + memo : '');
+    }
+    if (message.type === 'link') {
+      const l = message.link || {};
+      return '[링크] ' + (message.text || l.domain || l.url || '공유한 링크');
+    }
+    if (message.type === 'file') {
+      const f = message.file || {};
+      return '[파일] ' + (f.name || '첨부 파일');
+    }
     if (message.type === 'sticker') {
       const st = window.getSticker && window.getSticker(message.stickerId);
       return st ? '이모티콘 · ' + st.label.split(' · ')[1] : '이모티콘';
@@ -413,6 +552,12 @@ window.FT = (function () {
       readBy: [id],
       deleted: false
     };
+    if (payload.pay) msg.pay = payload.pay;
+    if (payload.link) msg.link = payload.link;
+    if (payload.file) {
+      msg.file = payload.file;
+      msg.fileData = payload.fileData || null;
+    }
     state.messages.push(msg);
     persist();
     emit({ sent: msg.id });
@@ -428,6 +573,9 @@ window.FT = (function () {
     msg.text = '';
     msg.image = null;
     msg.stickerId = null;
+    msg.link = null;
+    msg.file = null;
+    msg.fileData = null;
     Object.keys(state.pins).forEach(function (roomId) {
       if (state.pins[roomId] === messageId) delete state.pins[roomId];
     });
@@ -527,6 +675,473 @@ window.FT = (function () {
     });
   }
 
+  /* =========================================================
+     가족 페이 — 용돈·미션·N빵 정산 기록부
+     실제 돈은 오가지 않습니다. 계좌/토스 링크로 직접 송금하고
+     여기에는 누가 얼마를 주고받았는지만 기록합니다.
+     ========================================================= */
+  function payList() {
+    return (state.payLedger || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+  function payEntry(entryId) {
+    if (!entryId) return null;
+    return (state.payLedger || []).find(function (e) { return e.id === entryId; }) || null;
+  }
+  function payAccountsOf(memberId) {
+    return (state.payAccounts && state.payAccounts[memberId]) || null;
+  }
+
+  /* 엔트리 하나가 나에게 만드는 돈의 흐름(+받음 / -보냄) */
+  function payAmountFor(entry, memberId) {
+    if (!entry || !memberId) return 0;
+    if (entry.kind === 'split') {
+      const parts = entry.participants || [];
+      if (entry.fromId === memberId) {
+        return parts.reduce(function (sum, p) {
+          if (p.memberId === memberId) return sum;
+          return sum + (p.paidAt ? p.amount : 0);
+        }, 0);
+      }
+      const mine = parts.find(function (p) { return p.memberId === memberId; });
+      return mine && mine.paidAt ? -mine.amount : 0;
+    }
+    if (entry.toId === memberId) return entry.amount;
+    if (entry.fromId === memberId) return -entry.amount;
+    return 0;
+  }
+
+  function payFlows(memberId) {
+    const flows = [];
+    (state.payLedger || []).forEach(function (entry) {
+      if (entry.kind === 'split') {
+        const parts = entry.participants || [];
+        if (entry.fromId === memberId) {
+          parts.forEach(function (p) {
+            if (p.memberId === memberId || !p.paidAt) return;
+            flows.push({ ts: p.paidAt, amount: p.amount, entry: entry });
+          });
+        } else {
+          const mine = parts.find(function (p) { return p.memberId === memberId; });
+          if (mine && mine.paidAt) flows.push({ ts: mine.paidAt, amount: -mine.amount, entry: entry });
+        }
+        return;
+      }
+      if (entry.toId === memberId) flows.push({ ts: entry.createdAt, amount: entry.amount, entry: entry });
+      if (entry.fromId === memberId) flows.push({ ts: entry.createdAt, amount: -entry.amount, entry: entry });
+    });
+    return flows;
+  }
+
+  function payBalance(memberId) {
+    return payFlows(memberId).reduce(function (sum, f) { return sum + f.amount; }, 0);
+  }
+
+  function payMonthSummary(memberId) {
+    const now = new Date();
+    let received = 0, sent = 0;
+    payFlows(memberId).forEach(function (f) {
+      const d = new Date(f.ts);
+      if (d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) return;
+      if (f.amount > 0) received += f.amount;
+      else sent += -f.amount;
+    });
+    return { received: received, sent: sent };
+  }
+
+  function payInvolved(entry, memberId) {
+    if (!entry) return false;
+    if (entry.fromId === memberId || entry.toId === memberId) return true;
+    return (entry.participants || []).some(function (p) { return p.memberId === memberId; });
+  }
+
+  function payTransactions(memberId, filter) {
+    return payList().filter(function (entry) { return payInvolved(entry, memberId); })
+      .map(function (entry) { return { entry: entry, amount: payAmountFor(entry, memberId) }; })
+      .filter(function (row) {
+        if (filter === 'in') return row.amount > 0;
+        if (filter === 'out') return row.amount < 0;
+        if (filter === 'split') return row.entry.kind === 'split';
+        return true;
+      });
+  }
+
+  function missionsOf(filter) {
+    const list = (state.missions || []).slice().sort(function (a, b) {
+      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+      return b.createdAt - a.createdAt;
+    });
+    if (filter === 'open') return list.filter(function (m) { return m.status !== 'done'; });
+    if (filter === 'done') return list.filter(function (m) { return m.status === 'done'; });
+    return list;
+  }
+
+  function familyRoomId() {
+    const id = myId();
+    const group = state.rooms.find(function (r) {
+      return r.type === 'group' && (!id || r.memberIds.includes(id));
+    });
+    if (group) return group.id;
+    return state.rooms[0] ? state.rooms[0].id : null;
+  }
+
+  function cleanAmount(value) {
+    return Math.round(Number(String(value == null ? '' : value).replace(/[^0-9]/g, '')) || 0);
+  }
+
+  function sendAllowance(opts) {
+    const fromId = myId();
+    if (!fromId) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const to = state.members.find(function (m) { return m.id === o.toId; });
+    if (!to || to.id === fromId) return { ok: false, error: '받는 가족을 골라 주세요.' };
+    const amount = cleanAmount(o.amount);
+    if (amount < 100) return { ok: false, error: '금액은 100원 이상으로 정해 주세요.' };
+    if (amount > 1000000) return { ok: false, error: '한 번에 100만원까지 보낼 수 있어요.' };
+    const memo = String(o.memo || '').trim().slice(0, 60);
+    let roomId = o.roomId;
+    const room = roomId ? getRoom(roomId) : null;
+    if (!room || !room.memberIds.includes(fromId)) roomId = familyRoomId();
+    if (!roomId) return { ok: false, error: '보낼 대화방이 없어요.' };
+
+    const entry = {
+      id: uid('pay'), kind: 'allowance', fromId: fromId, toId: to.id, amount: amount,
+      memo: memo, roomId: roomId, messageId: null, createdAt: Date.now(), transferredAt: null
+    };
+    state.payLedger.push(entry);
+    const msg = sendMessage(roomId, { type: 'pay', text: memo, pay: { kind: 'allowance', entryId: entry.id } });
+    entry.messageId = msg ? msg.id : null;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry, message: msg };
+  }
+
+  function createSplit(opts) {
+    const fromId = myId();
+    if (!fromId) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const total = cleanAmount(o.total);
+    if (total < 100) return { ok: false, error: '총액은 100원 이상으로 입력해 주세요.' };
+    if (total > 5000000) return { ok: false, error: '한 번에 500만원까지 정산할 수 있어요.' };
+    const ids = [];
+    (o.participantIds || []).forEach(function (id) {
+      if (ids.indexOf(id) < 0 && state.members.some(function (m) { return m.id === id; })) ids.push(id);
+    });
+    if (ids.length < 2) return { ok: false, error: '정산할 가족을 두 명 이상 골라 주세요.' };
+    const now = Date.now();
+    const shares = splitShares(total, ids.length);
+    const participants = ids.map(function (id, i) {
+      return { memberId: id, amount: shares[i], paidAt: id === fromId ? now : null };
+    });
+    const memo = String(o.memo || '').trim().slice(0, 60) || 'N빵 정산';
+    let roomId = o.roomId;
+    if (!roomId || !getRoom(roomId)) roomId = familyRoomId();
+    if (!roomId) return { ok: false, error: '보낼 대화방이 없어요.' };
+
+    const entry = {
+      id: uid('pay'), kind: 'split', fromId: fromId, total: total, participants: participants,
+      memo: memo, roomId: roomId, messageId: null, createdAt: now
+    };
+    state.payLedger.push(entry);
+    const msg = sendMessage(roomId, { type: 'pay', text: memo, pay: { kind: 'split', entryId: entry.id, total: total } });
+    entry.messageId = msg ? msg.id : null;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry, message: msg, shares: shares };
+  }
+
+  function addMission(opts) {
+    const fromId = myId();
+    if (!fromId) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const title = String(o.title || '').trim().slice(0, 30);
+    if (!title) return { ok: false, error: '미션 이름을 적어 주세요.' };
+    const reward = cleanAmount(o.reward);
+    if (reward < 100) return { ok: false, error: '보상은 100원 이상으로 정해 주세요.' };
+    if (reward > 100000) return { ok: false, error: '한 미션 보상은 10만원까지예요.' };
+    const assignee = state.members.find(function (m) { return m.id === o.assigneeId; });
+    if (!assignee) return { ok: false, error: '미션을 맡을 가족을 골라 주세요.' };
+    const mission = {
+      id: uid('ms'), title: title, reward: reward, assigneeId: assignee.id,
+      createdBy: fromId, status: 'open', createdAt: Date.now(), doneAt: null
+    };
+    state.missions.push(mission);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, mission: mission };
+  }
+
+  function completeMission(missionId) {
+    const mission = (state.missions || []).find(function (m) { return m.id === missionId; });
+    if (!mission) return { ok: false, error: '미션을 찾을 수 없어요.' };
+    if (mission.status === 'done') return { ok: false, error: '이미 완료한 미션이에요.' };
+    mission.status = 'done';
+    mission.doneAt = Date.now();
+    const entry = {
+      id: uid('pay'), kind: 'mission', fromId: mission.createdBy, toId: mission.assigneeId,
+      amount: mission.reward, memo: mission.title, roomId: familyRoomId(), messageId: null,
+      createdAt: Date.now(), transferredAt: null, missionId: mission.id
+    };
+    state.payLedger.push(entry);
+    const msg = entry.roomId
+      ? sendMessage(entry.roomId, { type: 'pay', text: mission.title, pay: { kind: 'mission', entryId: entry.id } })
+      : null;
+    entry.messageId = msg ? msg.id : null;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry, message: msg };
+  }
+
+  function markSplitPaid(entryId, memberId) {
+    const entry = payEntry(entryId);
+    if (!entry || entry.kind !== 'split') return { ok: false, error: '정산 항목을 찾을 수 없어요.' };
+    const person = (entry.participants || []).find(function (p) { return p.memberId === memberId; });
+    if (!person) return { ok: false, error: '이 정산에 참여한 가족이 아니에요.' };
+    if (person.paidAt) return { ok: false, error: '이미 정산 완료했어요.' };
+    person.paidAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry };
+  }
+
+  function markTransferred(entryId) {
+    const entry = payEntry(entryId);
+    if (!entry || entry.kind === 'split') return { ok: false, error: '송금 항목을 찾을 수 없어요.' };
+    entry.transferredAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry };
+  }
+
+  function savePayAccount(patch) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const p = patch || {};
+    const type = p.type === 'toss' ? 'toss' : (p.type === 'bank' ? 'bank' : 'none');
+    if (type === 'none') {
+      delete state.payAccounts[id];
+      persist(); emit({});
+      if (remote) remote.saveMeta(metaOf()).catch(function () {});
+      return { ok: true, account: null };
+    }
+    const holder = String(p.holder || '').trim().slice(0, 20) || ((me() || {}).name || '');
+    if (type === 'toss') {
+      const url = String(p.url || '').trim();
+      if (!/^https?:\/\/([a-z0-9-]+\.)?toss\.me\/\S+$/i.test(url)) {
+        return { ok: false, error: '토스 송금 링크는 https://toss.me/... 형식으로 넣어 주세요.' };
+      }
+      state.payAccounts[id] = { type: 'toss', url: url, holder: holder, updatedAt: Date.now() };
+    } else {
+      const bank = String(p.bank || '').trim().slice(0, 20);
+      const number = String(p.number || '').replace(/[^0-9-]/g, '').slice(0, 30);
+      if (!bank) return { ok: false, error: '은행을 골라 주세요.' };
+      if (number.replace(/[^0-9]/g, '').length < 6) return { ok: false, error: '계좌번호를 정확히 넣어 주세요.' };
+      state.payAccounts[id] = { type: 'bank', bank: bank, number: number, holder: holder, updatedAt: Date.now() };
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, account: state.payAccounts[id] };
+  }
+
+  function accountLabel(account) {
+    if (!account) return '';
+    if (account.type === 'toss') return '토스 송금 링크';
+    return (account.bank || '계좌') + ' ' + (account.number || '');
+  }
+
+  /* ---------------- 공유(링크·파일) 모아보기 ---------------- */
+  function linksOf() {
+    return state.messages
+      .filter(function (m) { return m.type === 'link' && m.link && !m.deleted; })
+      .sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+  function filesOf() {
+    return state.messages
+      .filter(function (m) { return m.type === 'file' && m.file && !m.deleted; })
+      .sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+
+  /* =========================================================
+     톡 일정 감지 — 경량 한국어 날짜·시간 파서
+     ========================================================= */
+  const WEEK_CHARS = '일월화수목금토';
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function ymd(date) {
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+  }
+
+  function parseSchedule(text) {
+    const raw = String(text || '').trim();
+    if (!raw || raw.length > 300) return null;
+    const now = new Date();
+    let date = null;
+    let dateKind = '';
+    const used = [];
+
+    const rel = raw.match(/(오늘|내일|모레|글피)/);
+    if (rel) {
+      const offset = { '오늘': 0, '내일': 1, '모레': 2, '글피': 3 }[rel[1]];
+      const d = new Date(now);
+      d.setDate(d.getDate() + offset);
+      date = d;
+      dateKind = 'rel';
+      used.push(rel[0]);
+    }
+
+    if (!date) {
+      const wd = raw.match(/(이번\s*주|다음\s*주|담주|차주)?\s*(일|월|화|수|목|금|토)요일/);
+      if (wd) {
+        const target = WEEK_CHARS.indexOf(wd[2]);
+        let delta = (target - now.getDay() + 7) % 7;
+        if (wd[1]) {
+          if (/다음\s*주|담주|차주/.test(wd[1])) delta += 7;
+          else if (target < now.getDay()) delta += 7;
+        }
+        const d = new Date(now);
+        d.setDate(d.getDate() + delta);
+        date = d;
+        dateKind = 'weekday';
+        used.push(wd[0]);
+      }
+    }
+
+    if (!date) {
+      const md = raw.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+      if (md) {
+        const d = new Date(now.getFullYear(), Number(md[1]) - 1, Number(md[2]));
+        if (d.getTime() < now.getTime() - 1000 * 60 * 60 * 24 * 30) d.setFullYear(d.getFullYear() + 1);
+        date = d;
+        dateKind = 'md';
+        used.push(md[0]);
+      }
+    }
+
+    if (!date) return null;
+
+    let hour = null;
+    let minute = 0;
+    let hasTime = false;
+    const t = raw.match(/(오전|오후|아침|점심|저녁|밤|새벽|정오|자정)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?/);
+    if (t) {
+      let h = Number(t[2]);
+      const period = t[1] || '';
+      minute = t[3] ? Number(t[3]) : 0;
+      if (period === '정오') { h = 12; minute = 0; }
+      else if (period === '자정') { h = 0; minute = 0; }
+      else if (/오후|저녁|밤|점심/.test(period)) { if (h < 12) h += 12; }
+      else if (/오전|아침|새벽/.test(period)) { if (h === 12) h = 0; }
+      else if (h >= 1 && h <= 6) { h += 12; }
+      if (h >= 0 && h <= 23 && minute >= 0 && minute <= 59) {
+        hour = h;
+        hasTime = true;
+        used.push(t[0]);
+      }
+    } else {
+      const hm = raw.match(/(\d{1,2}):(\d{2})/);
+      if (hm) {
+        hour = Number(hm[1]);
+        minute = Number(hm[2]);
+        hasTime = true;
+        used.push(hm[0]);
+      }
+    }
+
+    // 날짜만 있고 시간·약속 표현이 없으면(“내일 아침 김치찌개 끓여놨어”) 일정으로 보지 않는다
+    const planRx = /(약속|모임|식사|회의|생일|장보기|데리러|경기|학원|병원|여행|방문|만나|만나요|모여|참석|예약|파티|행사|저녁|점심|시간)/;
+    if (dateKind === 'rel' && !planRx.test(raw)) return null;
+    if (!hasTime && !planRx.test(raw)) return null;
+
+    let rest = raw;
+    used.forEach(function (u) { rest = rest.split(u).join(' '); });
+    rest = rest.replace(/\s+/g, ' ').trim();
+    const segments = rest.split(/[,，·\/\n]|—|–|\s-\s/).map(function (s) { return s.trim(); }).filter(Boolean);
+    let place = '';
+    const placeSeg = segments.find(function (s) { return s.indexOf('에서') >= 0; });
+    if (placeSeg) {
+      place = placeSeg.split('에서')[0].replace(/^[\s'"“”\[]+/, '').replace(/[\s\]]+$/, '').trim().slice(0, 40);
+    }
+    let title = '';
+    for (let i = 0; i < segments.length; i++) {
+      if (placeSeg && segments[i] === placeSeg) continue;
+      const clean = segments[i]
+        .replace(/(에서|에게|에|으로|로)?\s*(모여요|모입니다|모여|만나요|만나자|보자|하자|합시다|해요|할게요)[\s.!~🥳🎂]*$/g, '')
+        .replace(/^[\s,·]+/, '')
+        .replace(/^(에|에서|부터|까지|에는|엔)\s*/, '')
+        .replace(/[\s.!~]+$/, '')
+        .trim();
+      if (clean.length >= 2) { title = clean; break; }
+    }
+    if (!title) title = (segments[0] || '가족 일정').slice(0, 40);
+
+    return {
+      title: title.slice(0, 40),
+      date: ymd(date),
+      time: hasTime ? pad2(hour) + ':' + pad2(minute) : '',
+      place: place,
+      hasTime: hasTime
+    };
+  }
+
+  /* ---------------- 가족 캘린더 ---------------- */
+  function calendarList() {
+    return (state.calendarEvents || []).slice().sort(function (a, b) {
+      const ka = a.date + ' ' + (a.time || '99:99');
+      const kb = b.date + ' ' + (b.time || '99:99');
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+  }
+  function calendarEventsOf(dateStr) {
+    return calendarList().filter(function (e) { return e.date === dateStr; });
+  }
+  function upcomingEvents(fromDate, limit) {
+    return calendarList()
+      .filter(function (e) { return e.date >= fromDate; })
+      .slice(0, limit || 5);
+  }
+  function calendarFor(messageId) {
+    if (!messageId) return null;
+    return (state.calendarEvents || []).find(function (e) { return e.sourceMessageId === messageId; }) || null;
+  }
+  function addCalendarEvent(data) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const d = data || {};
+    const title = String(d.title || '').trim().slice(0, 40);
+    if (!title) return { ok: false, error: '일정 제목을 적어 주세요.' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) return { ok: false, error: '날짜를 골라 주세요.' };
+    if (d.sourceMessageId && calendarFor(d.sourceMessageId)) {
+      return { ok: false, error: '이미 캘린더에 등록한 일정이에요.' };
+    }
+    const time = /^\d{2}:\d{2}$/.test(String(d.time || '')) ? String(d.time) : '';
+    const event = {
+      id: uid('cal'), title: title, date: String(d.date), time: time,
+      place: String(d.place || '').trim().slice(0, 40),
+      memo: String(d.memo || '').trim().slice(0, 200),
+      createdBy: id, createdAt: Date.now(),
+      sourceMessageId: d.sourceMessageId || null, roomId: d.roomId || null
+    };
+    state.calendarEvents.push(event);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, event: event };
+  }
+  function removeCalendarEvent(eventId) {
+    const i = (state.calendarEvents || []).findIndex(function (e) { return e.id === eventId; });
+    if (i < 0) return { ok: false, error: '일정을 찾을 수 없어요.' };
+    state.calendarEvents.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true };
+  }
+
   /* ---------------- 포맷 ---------------- */
   function fmtTime(ts) {
     const d = new Date(ts);
@@ -564,6 +1179,10 @@ window.FT = (function () {
       members: state.members,
       rooms: state.rooms,
       pins: state.pins,
+      payLedger: state.payLedger,
+      missions: state.missions,
+      payAccounts: state.payAccounts,
+      calendarEvents: state.calendarEvents,
       createdAt: state.createdAt,
       rev: state.rev
     };
@@ -577,6 +1196,10 @@ window.FT = (function () {
     if (meta.pins) state.pins = meta.pins;
     if (meta.inviteCode) state.inviteCode = meta.inviteCode;
     if (meta.familyName) state.familyName = meta.familyName;
+    if (Array.isArray(meta.payLedger)) state.payLedger = meta.payLedger;
+    if (Array.isArray(meta.missions)) state.missions = meta.missions;
+    if (meta.payAccounts) state.payAccounts = meta.payAccounts;
+    if (Array.isArray(meta.calendarEvents)) state.calendarEvents = meta.calendarEvents;
     if (Array.isArray(payload.messages)) {
       const byId = new Map();
       payload.messages.forEach(function (m) { byId.set(m.id, m); });
@@ -610,6 +1233,10 @@ window.FT = (function () {
         state.pins = loaded.meta.pins || {};
         state.inviteCode = loaded.meta.inviteCode || state.inviteCode;
         state.familyName = loaded.meta.familyName || state.familyName;
+        if (Array.isArray(loaded.meta.payLedger)) state.payLedger = loaded.meta.payLedger;
+        if (Array.isArray(loaded.meta.missions)) state.missions = loaded.meta.missions;
+        if (loaded.meta.payAccounts) state.payAccounts = loaded.meta.payAccounts;
+        if (Array.isArray(loaded.meta.calendarEvents)) state.calendarEvents = loaded.meta.calendarEvents;
         if (loaded.messages && loaded.messages.length) state.messages = loaded.messages;
         safeSet(localStorage, STATE_KEY, JSON.stringify(state));
       }
@@ -629,6 +1256,7 @@ window.FT = (function () {
       state = seedState();
       safeSet(localStorage, STATE_KEY, JSON.stringify(state));
     }
+    normalize(state);
 
     if ('BroadcastChannel' in window) {
       try {
@@ -683,6 +1311,39 @@ window.FT = (function () {
     pinnedMessage: pinnedMessage,
     photos: photos,
     photosOfRoom: photosOfRoom,
+    linksOf: linksOf,
+    filesOf: filesOf,
+    // 가족 캘린더
+    detectSchedule: parseSchedule,
+    calendarList: calendarList,
+    calendarEventsOf: calendarEventsOf,
+    upcomingEvents: upcomingEvents,
+    calendarFor: calendarFor,
+    addCalendarEvent: addCalendarEvent,
+    removeCalendarEvent: removeCalendarEvent,
+    ymd: function (d) { return ymd(d || new Date()); },
+    pad2: pad2,
+    // 가족 페이
+    payList: payList,
+    payEntry: payEntry,
+    payAccountOf: payAccountsOf,
+    accountLabel: accountLabel,
+    payBalance: payBalance,
+    payMonthSummary: payMonthSummary,
+    payTransactions: payTransactions,
+    shareOf: function (entry, memberId) { return payAmountFor(entry, memberId); },
+    sendAllowance: sendAllowance,
+    createSplit: createSplit,
+    markSplitPaid: markSplitPaid,
+    markTransferred: markTransferred,
+    savePayAccount: savePayAccount,
+    addMission: addMission,
+    completeMission: completeMission,
+    missionsOf: missionsOf,
+    splitShares: splitShares,
+    fmtWon: fmtWon,
+    fmtBytes: fmtBytes,
+    detectLink: detectLink,
     // 액션
     joinFamily: joinFamily,
     updateProfile: updateProfile,

@@ -5,12 +5,13 @@
    js/store.js 가 이 모듈을 불러와 사용합니다.
 
    구조
-     families/{familyId}                    가족 정보(멤버·방·공지)
-     families/{familyId}/messages/{msgId}   메시지(사진은 리사이즈된 dataURL)
+     families/{familyId}                    가족 정보(멤버·방·공지·페이 장부·미션·계좌)
+     families/{familyId}/messages/{msgId}   메시지(사진·파일은 리사이즈/제한된 dataURL)
      inviteCodes/{code}                     초대코드 → 가족방 찾기
 
    사진은 브라우저에서 1000px 이하로 줄여 저장하므로
    Firestore 문서 1MB 제한 안에서 가족 규모 대화에 충분합니다.
+   (페이 장부·미션은 가족 문서 한 개에 함께 저장됩니다.)
    ========================================================= */
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -133,6 +134,10 @@ export async function createFirebaseSync(config, initial) {
       members: nextMeta.members,
       rooms: nextMeta.rooms,
       pins: nextMeta.pins,
+      payLedger: nextMeta.payLedger,
+      missions: nextMeta.missions,
+      payAccounts: nextMeta.payAccounts,
+      calendarEvents: nextMeta.calendarEvents,
       rev: nextMeta.rev,
       updatedAt: Date.now()
     };

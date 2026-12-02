@@ -97,6 +97,123 @@ def main():
         page.screenshot(path=os.path.join(SHOTS, "05-live-chatroom.png"))
         print("saved 05-live-chatroom.png", flush=True)
 
+        # =====================================================
+        # 가족 페이 · 링크·파일 공유 · 가족 캘린더 (라이브)
+        # =====================================================
+        page.click("#chat-back")
+        page.wait_for_timeout(500)
+
+        tabs = page.eval_on_selector_all(".tab", "e => e.map(x => x.getAttribute('data-tab'))")
+        check("라이브 하단 탭 5개", tabs == ["family", "chats", "pay", "calendar", "album"], tabs)
+
+        page.click('.tab[data-tab="pay"]')
+        page.wait_for_timeout(500)
+        check("라이브 페이 탭 법적 고지", "기록부" in page.inner_text(".pay-legal"))
+        check("라이브 페이 잔액 카드", "내 가족 페이 잔액" in page.inner_text(".pay-hero"))
+
+        # 내 송금 계좌 등록
+        page.click('[data-act="open-account"]')
+        page.wait_for_timeout(600)
+        page.fill("#acc-number", "123-456-789012")
+        page.fill("#acc-holder", "최동경")
+        page.click('[data-act="save-account"]')
+        page.wait_for_timeout(2600)
+        check("라이브 계좌 저장",
+              page.evaluate("() => (FT.payAccountOf(FT.myId()) || {}).number") == "123-456-789012")
+        page.screenshot(path=os.path.join(SHOTS, "06-live-pay-tab.png"))
+        print("saved 06-live-pay-tab.png", flush=True)
+
+        # 용돈 보내기 → 봉투 카드
+        page.click('[data-act="open-allowance"]')
+        page.wait_for_timeout(600)
+        page.click('.pay-chip[data-pick="to"][data-id="m_mom"]')
+        page.wait_for_timeout(250)
+        page.click('.pay-chip[data-amount="10000"]')
+        page.wait_for_timeout(250)
+        page.click('.pay-chip[data-memo="생일 축하해 🎂"]')
+        page.wait_for_timeout(250)
+        page.click('[data-act="send-allowance"]')
+        page.wait_for_timeout(700)
+        check("라이브 용돈 봉투 전송",
+              page.evaluate("() => FT.state.payLedger.filter(e => e.kind === 'allowance').length") >= 3)
+
+        page.click('.tab[data-tab="chats"]')
+        page.wait_for_timeout(400)
+        page.click(".chat-row")
+        page.wait_for_selector(".chat.is-open", timeout=8000)
+        page.wait_for_timeout(1500)
+        check("라이브 노란 봉투 말풍선", page.eval_on_selector_all(".bubble--pay", "e => e.length") >= 4,
+              "%d개" % page.eval_on_selector_all(".bubble--pay", "e => e.length"))
+        page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
+        page.wait_for_timeout(2600)
+        page.screenshot(path=os.path.join(SHOTS, "07-live-pay-bubble.png"))
+        print("saved 07-live-pay-bubble.png", flush=True)
+
+        # 링크 카드 + 파일 카드
+        page.fill("#msg-input", "https://www.instagram.com/p/CxAbCdEf/ 하은이 생일 사진")
+        page.click("#btn-send")
+        page.wait_for_timeout(800)
+        page.set_input_files("#file-input",
+                             {"name": "가족여행_계획.pdf", "mimeType": "application/pdf",
+                              "buffer": b"%PDF-1.4\n% family trip plan\n" * 120})
+        page.wait_for_timeout(1200)
+        check("라이브 인스타 링크 카드",
+              page.eval_on_selector_all(".bubble--link", "e => e.length") >= 1 and
+              "Instagram" in page.eval_on_selector_all(".link-card__badge", "e => e.map(x => x.innerText).join(',')"))
+        check("라이브 파일 카드",
+              page.eval_on_selector_all(".bubble--file", "e => e.length") >= 1 and
+              page.get_attribute(".file-card", "download") == "가족여행_계획.pdf")
+        page.evaluate("() => { const b = document.querySelector('#messages'); b.scrollTop = b.scrollHeight; }")
+        page.wait_for_timeout(2600)
+        page.screenshot(path=os.path.join(SHOTS, "08-live-share-link-file.png"))
+        print("saved 08-live-share-link-file.png", flush=True)
+
+        # 앨범 필터
+        page.click("#chat-back")
+        page.wait_for_timeout(500)
+        page.click('.tab[data-tab="album"]')
+        page.wait_for_timeout(600)
+        filters = page.eval_on_selector_all(".album-filters .chip", "e => e.map(x => x.innerText.split('\n')[0])")
+        check("라이브 앨범 필터 전체·사진·파일·링크",
+              all(f in filters for f in ["전체", "사진", "파일", "링크"]), filters)
+        page.click('.album-filters .chip[data-id="link"]')
+        page.wait_for_timeout(400)
+        check("라이브 앨범 링크 모아보기", page.eval_on_selector_all(".share-row", "e => e.length") >= 1)
+        page.click('.album-filters .chip[data-id="file"]')
+        page.wait_for_timeout(400)
+        check("라이브 앨범 파일 모아보기", page.eval_on_selector_all(".share-row", "e => e.length") >= 1)
+
+        # 톡 일정 감지 → 가족 캘린더
+        page.click('.tab[data-tab="chats"]')
+        page.wait_for_timeout(350)
+        page.click(".chat-row")
+        page.wait_for_selector(".chat.is-open", timeout=8000)
+        page.wait_for_timeout(900)
+        notice = page.locator(".msg", has_text="할머니 생신 식사").last
+        sched = notice.locator(".msg-sched")
+        check("라이브 일정 감지 버튼", sched.count() == 1 and "일정 등록" in sched.inner_text(),
+              sched.inner_text() if sched.count() else "")
+        if sched.count():
+            sched.click()
+            page.wait_for_timeout(900)
+        check("라이브 원탭 일정 등록",
+              page.evaluate("() => !!FT.state.calendarEvents.find(e => e.sourceMessageId === 'seed_notice')"))
+
+        page.click("#chat-back")
+        page.wait_for_timeout(500)
+        page.click('.tab[data-tab="calendar"]')
+        page.wait_for_timeout(2700)
+        check("라이브 가족 캘린더", page.is_visible(".cal-view") and
+              page.eval_on_selector_all(".cal-cell__dot", "e => e.length") >= 3,
+              "점 %d개" % page.eval_on_selector_all(".cal-cell__dot", "e => e.length"))
+        check("라이브 일정 목록", "할머니 생신 식사" in page.inner_text(".cal-view"))
+        gcal = page.locator(".cal-gcal").first.get_attribute("href")
+        check("라이브 구글 캘린더 내보내기",
+              gcal and gcal.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE"),
+              (gcal or "")[:70])
+        page.screenshot(path=os.path.join(SHOTS, "09-live-calendar.png"))
+        print("saved 09-live-calendar.png", flush=True)
+
         # PWA: manifest / 서비스 워커 / 아이콘
         manifest = page.evaluate("""async () => {
             const href = document.querySelector('link[rel=manifest]').href;
