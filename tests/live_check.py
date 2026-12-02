@@ -173,7 +173,7 @@ def main():
         page.wait_for_timeout(500)
         page.click('.tab[data-tab="album"]')
         page.wait_for_timeout(600)
-        filters = page.eval_on_selector_all(".album-filters .chip", "e => e.map(x => x.innerText.split('\n')[0])")
+        filters = page.eval_on_selector_all(".album-filters .chip", "e => e.map(x => x.textContent.replace(/[0-9]/g, '').trim())")
         check("라이브 앨범 필터 전체·사진·파일·링크",
               all(f in filters for f in ["전체", "사진", "파일", "링크"]), filters)
         page.click('.album-filters .chip[data-id="link"]')
@@ -211,6 +211,14 @@ def main():
         check("라이브 구글 캘린더 내보내기",
               gcal and gcal.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE"),
               (gcal or "")[:70])
+        # 등록한 일정 날짜를 선택해 그날 일정이 보이게 한 뒤 촬영
+        big_day = page.evaluate("""() => { const e = FT.state.calendarEvents.find(x => x.sourceMessageId === 'seed_notice');
+                    return e ? e.date : null; }""")
+        if big_day:
+            cell = page.locator('.cal-cell[data-id="%s"]' % big_day)
+            if cell.count():
+                cell.first.click()
+                page.wait_for_timeout(1200)
         page.screenshot(path=os.path.join(SHOTS, "09-live-calendar.png"))
         print("saved 09-live-calendar.png", flush=True)
 
