@@ -2521,7 +2521,7 @@ button.file-card, button.share-row { font: inherit; text-align: left; cursor: po
 .action-emoji { width: 20px; text-align: center; font-size: 17.5px; line-height: 1; }
 
 /* =========================================================
-   🧭 여행 가이드북 (60개 코스 · 공유 · 캘린더)
+   🧭 여행 가이드북 (120개 코스 · 공유 · 캘린더)
    ========================================================= */
 .travelbtn {
   flex: 0 0 auto;

@@ -741,7 +741,7 @@
   }
 
   function guideHTML() {
-    const version = (FT && FT.APP_VERSION) || '1.6.1';
+    const version = (FT && FT.APP_VERSION) || '1.6.2';
     const tab = function (id, label) {
       const on = guideTab === id;
       return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
@@ -2960,7 +2960,7 @@
   }
 
   /* =========================================================
-     🧭 여행 가이드북 (60개 코스 · 가족톡 공유 · 가족 캘린더)
+     🧭 여행 가이드북 (120개 코스 · 가족톡 공유 · 가족 캘린더)
      ========================================================= */
   const TRAVEL_CATS = [
     { id: 'all', label: '전체' },
@@ -3163,7 +3163,7 @@
       return '<div class="travel-view">' +
         '<div class="travel-empty">🧭 <b>여행 가이드북</b><br>' +
         (meta && meta.error === undefined && total === 0
-          ? '60개 코스를 불러오는 중이에요…'
+          ? '여행 코스를 불러오는 중이에요…'
           : '여행 코스를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.') +
         '</div></div>';
     }

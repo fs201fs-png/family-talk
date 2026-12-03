@@ -329,7 +329,11 @@ def run():
         check("가족 단톡방 열림", page.inner_text("#chat-title") == "우리 가족", page.inner_text("#chat-title"))
         check("대화 메시지 불러오기", page.eval_on_selector_all("#messages .msg", "els => els.length") >= 8,
               "%d개" % page.eval_on_selector_all("#messages .msg", "els => els.length"))
-        check("날짜 구분선", page.eval_on_selector_all(".date-divider", "els => els.length") >= 2)
+        div_days = page.evaluate("""() => new Set(FT.state.messages
+            .filter(m => m.roomId === 'r_family' && !m.deleted)
+            .map(m => new Date(m.createdAt).toDateString())).size""")
+        check("날짜 구분선", page.eval_on_selector_all(".date-divider", "els => els.length") == div_days and div_days >= 1,
+              "%d개 / 서로 다른 날 %d일" % (page.eval_on_selector_all(".date-divider", "els => els.length"), div_days))
         check("읽음 숫자(1) 표시", "1" in page.inner_text("#messages .msg--mine .msg__unread"))
         check("공지 고정 배너", page.is_visible("#pin-banner") and "할머니 생신" in page.inner_text("#pin-text"))
         check("이모티콘 말풍선", page.eval_on_selector_all(".bubble--sticker svg", "els => els.length") >= 1)
@@ -756,8 +760,10 @@ def run():
         pp.wait_for_timeout(450)
         check("캘린더 탭 진입", pp.is_visible(".cal-view") and "년" in pp.inner_text(".cal-head"))
         check("월간 달력 날짜 셀", pp.eval_on_selector_all(".cal-cell:not(.is-empty)", "e => e.length") >= 28)
-        check("일정 있는 날 점 표시", pp.eval_on_selector_all(".cal-cell__dot", "e => e.length") >= 3,
-              "%d개" % pp.eval_on_selector_all(".cal-cell__dot", "e => e.length"))
+        dot_days = pp.evaluate("""() => { const d = new Date(); const pre = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            return new Set(FT.state.calendarEvents.map(e => e.date).filter(x => String(x).indexOf(pre) === 0)).size; }""")
+        check("일정 있는 날 점 표시", pp.eval_on_selector_all(".cal-cell__dot", "e => e.length") == dot_days and dot_days >= 2,
+              "%d개 / 일정 있는 날 %d일" % (pp.eval_on_selector_all(".cal-cell__dot", "e => e.length"), dot_days))
         check("다가오는 일정 목록", "할머니 생신 식사" in pp.inner_text(".cal-view"),
               pp.inner_text(".cal-section-head"))
         gcal = pp.locator(".cal-gcal").first.get_attribute("href")
@@ -994,7 +1000,7 @@ def run():
         ctx7.close()
 
         # =====================================================
-        # 1-3. 🧭 여행 가이드북 60개 코스 · 가족톡 공유 · 가족 캘린더
+        # 1-3. 🧭 여행 가이드북 120개 코스 · 가족톡 공유 · 가족 캘린더
         # =====================================================
         ctx8, tv = new_page(browser)
         tv.goto(base)
@@ -1012,10 +1018,10 @@ def run():
               tv.is_visible(".travel-view") and tv.inner_text(".appbar__title") == "여행 가이드북",
               tv.inner_text(".appbar__title"))
         cards = tv.locator(".travel-card").count()
-        check("60개 코스 카드 렌더", cards == 60, "%d개" % cards)
+        check("120개 코스 카드 렌더", cards == 120, "%d개" % cards)
         tab_texts = tv.eval_on_selector_all(".travel-tab", "e => e.map(x => x.innerText.replace(/\\n/g, ' ').trim())")
         check("7개 카테고리 탭 + 코스 수",
-              tab_texts == ["전체 60", "국내 여행 11", "국외 여행 15", "프라이빗 캠핑 9", "아이와 함께 10", "케이블카 10", "관광열차 5"],
+              tab_texts == ["전체 120", "국내 여행 21", "국외 여행 25", "프라이빗 캠핑 19", "아이와 함께 20", "케이블카 20", "관광열차 15"],
               tab_texts)
 
         def cat_count(cat):
@@ -1026,22 +1032,22 @@ def run():
                                                                                    "e => Array.from(new Set(e.map(x => x.dataset.cat)))")
 
         n_cable, cats_cable = cat_count("cablecar")
-        check("케이블카 탭 10개 코스만", n_cable == 10 and cats_cable == ["cablecar"], "%d개 %s" % (n_cable, cats_cable))
+        check("케이블카 탭 20개 코스만", n_cable == 20 and cats_cable == ["cablecar"], "%d개 %s" % (n_cable, cats_cable))
         n_dom, _ = cat_count("domestic")
         n_ovs, _ = cat_count("overseas")
         n_camp, _ = cat_count("private-camping")
         n_kids, _ = cat_count("kids")
-        check("국내 11 · 국외 15 · 캠핑 9 · 아이 10 필터",
-              (n_dom, n_ovs, n_camp, n_kids) == (11, 15, 9, 10), (n_dom, n_ovs, n_camp, n_kids))
+        check("국내 21 · 국외 25 · 캠핑 19 · 아이 20 필터",
+              (n_dom, n_ovs, n_camp, n_kids) == (21, 25, 19, 20), (n_dom, n_ovs, n_camp, n_kids))
 
-        # 🚂 관광열차 탭 (travel-guide 60코스 통합)
+        # 🚂 관광열차 탭 (travel-guide 120코스 통합)
         n_train, cats_train = cat_count("train")
-        check("관광열차 탭 5개 코스만", n_train == 5 and cats_train == ["train"],
+        check("관광열차 탭 15개 코스만", n_train == 15 and cats_train == ["train"],
               "%d개 %s" % (n_train, cats_train))
         train_chips = tv.eval_on_selector_all(".travel-card .travel-cat.is-train",
                                               "e => e.map(x => x.innerText.trim())")
         check("관광열차 카드 🚂 라벨",
-              len(train_chips) == 5 and all("🚂" in t and "관광열차" in t for t in train_chips), train_chips)
+              len(train_chips) == 15 and all("🚂" in t and "관광열차" in t for t in train_chips), train_chips)
         tv.locator('.travel-card[data-id="seohae-geumbit-train-gunsan"]').first.click()
         tv.wait_for_timeout(600)
         check("관광열차 코스 상세 열림",
@@ -1059,11 +1065,11 @@ def run():
         tv.wait_for_timeout(400)
         found = tv.locator(".travel-card").count()
         all_gangwon = tv.eval_on_selector_all(".travel-card", "e => e.every(x => x.innerText.indexOf('강원') >= 0)")
-        check("지역·테마 검색(강원)", 0 < found < 60 and all_gangwon,
+        check("지역·테마 검색(강원)", 0 < found < 120 and all_gangwon,
               "%d개 · %s" % (found, tv.inner_text("#travel-count")))
         tv.fill("#travel-q", "")
         tv.wait_for_timeout(350)
-        check("검색어 지우면 60개 복귀", tv.locator(".travel-card").count() == 60)
+        check("검색어 지우면 120개 복귀", tv.locator(".travel-card").count() == 120)
 
         # --- 코스 상세: 추천 이유 · 일정 · 인원/교통별 견적 ---
         tv.locator(".travel-card").first.click()
@@ -1263,8 +1269,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v22)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v22", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v23)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v23", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1584,14 +1590,14 @@ def run():
         sw_src = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
         store_src = open(os.path.join(ROOT, "js", "store.js"), encoding="utf-8").read()
         app_src = open(os.path.join(ROOT, "js", "app.js"), encoding="utf-8").read()
-        check("sw.js 캐시 family-talk-v22", "const CACHE = 'family-talk-v22'" in sw_src)
+        check("sw.js 캐시 family-talk-v23", "const CACHE = 'family-talk-v23'" in sw_src)
         check("sw.js 공유 쿼리 이동 요청 통과", "share_text" in sw_src)
         check("sw.js 알림 silent:false", "silent: false" in sw_src)
         check("sw.js 알림 vibrate", "vibrate: [250, 100, 250]" in sw_src)
         check("sw.js 알림 renotify:true", "renotify: true" in sw_src)
         check("sw.js 숫자 배지·메시지 처리",
               all(k in sw_src for k in ("setAppBadge", "clearAppBadge", "ft-sync-badge", "ft-clear-badge")))
-        check("앱 버전 1.6.1", "APP_VERSION = '1.6.1'" in store_src)
+        check("앱 버전 1.6.2", "APP_VERSION = '1.6.2'" in store_src)
         check("방장 판별·배지 UI", "function isAdmin(" in store_src and "role-badge--admin" in app_src)
 
         def badge_ctx(standalone=False):
@@ -1971,7 +1977,7 @@ def run():
         sp5.click('#settings-body [data-act="open-guide"]')
         sp5.wait_for_timeout(600)
         check("사용 설명서 열림", sp5.is_visible("#guide-sheet"))
-        check("사용 설명서 상단 버전 v1.6.1", "가족톡 v1.6.1" in sp5.inner_text(".guide-head"),
+        check("사용 설명서 상단 버전 v1.6.2", "가족톡 v1.6.2" in sp5.inner_text(".guide-head"),
               sp5.inner_text(".guide-head").replace("\n", " / "))
         check("안드로이드·아이폰 탭 2개", sp5.eval_on_selector_all(".guide-tab", "els => els.length") == 2,
               sp5.eval_on_selector_all(".guide-tab", "els => els.map(e => e.innerText.trim())"))
@@ -2183,18 +2189,18 @@ def run():
             vp.wait_for_timeout(wait)
 
         pick("duration", "1n2d")
-        check("기간 1박2일 → 45개", vp.locator(".travel-card").count() == 45, vp.inner_text("#travel-count"))
+        check("기간 1박2일 → 93개", vp.locator(".travel-card").count() == 93, vp.inner_text("#travel-count"))
         pick("duration", "2n3d")
-        check("기간 2박3일+ → 15개", vp.locator(".travel-card").count() == 15, vp.inner_text("#travel-count"))
+        check("기간 2박3일+ → 27개", vp.locator(".travel-card").count() == 27, vp.inner_text("#travel-count"))
         pick("duration", "day")
         check("기간 당일 → 결과 0 + 안내", vp.locator(".travel-card").count() == 0 and
               "기간에 맞는 코스가 아직 없어요" in vp.inner_text("#travel-list"),
               vp.inner_text("#travel-list")[:60])
         pick("duration", "all")
         pick("mode", "transit")
-        check("이동수단 대중교통 → 51개", vp.locator(".travel-card").count() == 51, vp.inner_text("#travel-count"))
+        check("이동수단 대중교통 → 101개", vp.locator(".travel-card").count() == 101, vp.inner_text("#travel-count"))
         pick("mode", "car")
-        check("이동수단 자차 → 60개", vp.locator(".travel-card").count() == 60, vp.inner_text("#travel-count"))
+        check("이동수단 자차 → 120개", vp.locator(".travel-card").count() == 120, vp.inner_text("#travel-count"))
 
         vp.click('.travel-filter__chip[data-kind="duration"][data-id="1n2d"]')
         vp.wait_for_timeout(300)
@@ -2230,8 +2236,8 @@ def run():
         vp.wait_for_timeout(400)
         vp.click('[data-act="travel-filter-reset"]')
         vp.wait_for_timeout(400)
-        check("조건 지우기 → 60개 복귀·칩 초기화",
-              vp.locator(".travel-card").count() == 60 and
+        check("조건 지우기 → 120개 복귀·칩 초기화",
+              vp.locator(".travel-card").count() == 120 and
               vp.eval_on_selector_all(".travel-filter__chip.is-active", "e => e.length") == 3 and
               vp.locator('[data-act="travel-filter-reset"]').count() == 0)
         check("여행 목록 390px 가로 오버플로 0px",
@@ -2350,7 +2356,7 @@ def run():
         vp.wait_for_timeout(600)
         head = vp.inner_text(".guide-head")
         guide_txt = vp.inner_text(".guide-steps")
-        check("설명서 버전 v1.6.1", "가족톡 v1.6.1" in head, head.replace("\n", " / "))
+        check("설명서 버전 v1.6.2", "가족톡 v1.6.2" in head, head.replace("\n", " / "))
         check("설명서(안드로이드)에 여행 조건·배민 복사·쿠팡 바로 열기",
               "인원" in guide_txt and "기간" in guide_txt and "이동" in guide_txt and
               "담은 메뉴 전체 복사" in guide_txt and "쿠팡 바로 열기" in guide_txt and "가격 미정" in guide_txt)
@@ -3304,10 +3310,10 @@ def run():
         login(v10, "1234", "동경", "아빠")
         v10.wait_for_timeout(500)
 
-        check("앱 버전 1.6.1", v10.evaluate("() => FT.APP_VERSION") == "1.6.1",
+        check("앱 버전 1.6.2", v10.evaluate("() => FT.APP_VERSION") == "1.6.2",
               v10.evaluate("() => FT.APP_VERSION"))
         sw_txt = v10.evaluate("() => fetch('sw.js').then(r => r.text())")
-        check("서비스워커 캐시 family-talk-v22", "family-talk-v22" in (sw_txt or ""),
+        check("서비스워커 캐시 family-talk-v23", "family-talk-v23" in (sw_txt or ""),
               (sw_txt or "")[:60].replace("\n", " "))
 
         # --- 20-1. 채팅방 상단 요약 배너 ---
@@ -3452,6 +3458,44 @@ def run():
         v10.wait_for_timeout(600)
         check("진행 중인 것이 없어지면 채팅방 배너도 바로 사라짐", not v10.is_visible("#cart-banner"))
         c20.close()
+
+        # =====================================================
+        # 21. v1.6.2 — 여행 가이드북 120개 코스 동기화
+        # =====================================================
+        c21, v21 = new_page(browser, scale=2)
+        v21.goto(base)
+        v21.wait_for_selector("#login:not([hidden])", timeout=6000)
+        login(v21, "1234", "동경", "아빠")
+        v21.wait_for_timeout(600)
+        v21.click(".travelbtn")
+        v21.wait_for_timeout(900)
+        tv_data = v21.evaluate("""() => ({ n: FT.travelCourses().length,
+            uniq: new Set(FT.travelCourses().map(c => c.id)).size,
+            cats: FT.travelCourses().reduce((a, c) => { a[c.category] = (a[c.category] || 0) + 1; return a; }, {}),
+            ver: FT.APP_VERSION, label: (FT.travelMeta() || {}).updated_label || '',
+            last: ((FT.travelMeta() || {}).update_log || []).slice(-1)[0] || {} })""")
+        check("데이터 120개 · ID 중복 0", tv_data["n"] == 120 and tv_data["uniq"] == 120, tv_data)
+        check("카테고리 6종 21·25·19·20·20·15",
+              tv_data["cats"] == {"domestic": 21, "overseas": 25, "private-camping": 19,
+                                 "kids": 20, "cablecar": 20, "train": 15}, tv_data["cats"])
+        check("앱 버전 1.6.2 · 120코스 동기화 기록",
+              tv_data["ver"] == "1.6.2" and tv_data["label"].startswith("2026-12-04") and
+              "120개" in str(tv_data["last"].get("change", "")), [tv_data["ver"], tv_data["label"]])
+        ids = v21.eval_on_selector_all(".travel-card", "e => e.map(x => x.dataset.id)")
+        check("신규 120코스 카드 포함(남산 케이블카·해랑)",
+              "seoul-namsan-cablecar" in ids and "haerang-rail-cruise-nationwide" in ids and
+              "gangneung-winter-sea" in ids, ids[:3])
+        v21.evaluate("() => { document.querySelector('.travel-list').scrollTop = 0; }")
+        v21.wait_for_timeout(300)
+        v21.screenshot(path=os.path.join(SHOTS, "39-v162-travel-120.png"))
+        v21.click('.travel-tab[data-id="train"]')
+        v21.wait_for_timeout(500)
+        check("관광열차 탭 15개", v21.locator(".travel-card").count() == 15,
+              v21.locator(".travel-card").count())
+        v21.screenshot(path=os.path.join(SHOTS, "40-v162-travel-train.png"))
+        check("여행 120코스 390px 가로 오버플로 0px",
+              overflow(v21)["doc"] <= overflow(v21)["win"], overflow(v21))
+        c21.close()
 
 
         browser.close()

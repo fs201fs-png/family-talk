@@ -13,7 +13,7 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.6.1';
+  const APP_VERSION = '1.6.2';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -51,6 +51,9 @@ window.FT = (function () {
     const d = new Date();
     d.setDate(d.getDate() + dayOffset);
     d.setHours(h, m, 0, 0);
+    // 아직 오지 않은 시각이면 하루 앞당긴다 — 새벽에 앱을 열어도 시드 대화가
+    // '미래 메시지'가 되어 새로 보낸 톡보다 뒤에 붙는 일이 없게 한다
+    if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
     return d.getTime();
   }
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
