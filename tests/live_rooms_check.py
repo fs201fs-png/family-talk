@@ -94,7 +94,7 @@ def main():
             lc.login(page, cfg["code"], "동경", "아빠")
             lc.wait_ready(page)
             page.wait_for_timeout(1200)
-            check("라이브 앱 버전 1.6.0", page.evaluate("() => window.FT && FT.APP_VERSION") == "1.6.0")
+            check("라이브 앱 버전 1.6.1", page.evaluate("() => window.FT && FT.APP_VERSION") == "1.6.1")
             page.click('.tab[data-tab="chats"]')
             page.wait_for_timeout(700)
             titles = page.evaluate("() => FT.visibleRooms().filter(r => r.memberIds.includes(FT.myId())).map(r => FT.roomTitle(r))")
@@ -129,12 +129,12 @@ def main():
         page.wait_for_timeout(1200)
 
         ver = page.evaluate("() => window.FT && FT.APP_VERSION")
-        check("라이브 앱 버전 1.6.0", ver == "1.6.0", ver)
+        check("라이브 앱 버전 1.6.1", ver == "1.6.1", ver)
         cache = page.evaluate("""async () => {
             const keys = await caches.keys();
             return keys.filter(k => k.indexOf('family-talk') === 0);
         }""")
-        check("서비스 워커 캐시 family-talk-v21", "family-talk-v21" in (cache or []), cache)
+        check("서비스 워커 캐시 family-talk-v22", "family-talk-v22" in (cache or []), cache)
 
         page.click('.tab[data-tab="chats"]')
         page.wait_for_timeout(600)

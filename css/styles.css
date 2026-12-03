@@ -863,6 +863,58 @@ html.ft-auto #login { visibility: hidden; }
   font-weight: 600;
 }
 
+/* ---------- 채팅방 상단 장바구니·배달 요약 배너 (v1.6.1) ---------- */
+.cart-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  background: linear-gradient(135deg, #FFF7D1, #FFFBEA);
+  border: 0;
+  border-bottom: 1px solid #E0CE7E;
+  text-align: left;
+  z-index: 3;
+  animation: dropIn .2s ease;
+}
+.cart-banner[hidden] { display: none; }
+.cart-banner__body { flex: 1; min-width: 0; display: block; }
+.cart-banner__line {
+  display: -webkit-box;
+  font-size: 13px;
+  font-weight: 800;
+  color: #6B5514;
+  line-height: 1.32;
+  white-space: normal;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.cart-banner__items {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: #7C6C3C;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cart-banner__go {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #3C1E1E;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
 .messages {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -2083,6 +2135,7 @@ button.file-card, button.share-row { font: inherit; text-align: left; cursor: po
   background: #F4F5F7; color: #5B6169;
 }
 .shop-state.is-ordered { background: #FFF3D6; color: #865708; }
+.shop-state.is-shipping { background: #EAF2FF; color: #224C8C; }
 .shop-state.is-arrived { background: #E4F5EC; color: #0B6E4C; }
 .shop-item__name { display: block; margin-top: 5px; font-size: 16px; font-weight: 800; color: #26292E; }
 .shop-item__meta { margin-top: 3px; font-size: 13.5px; color: #5B6168; font-weight: 600; }
@@ -2111,6 +2164,34 @@ button.file-card, button.share-row { font: inherit; text-align: left; cursor: po
 .shop-act.is-primary { background: var(--yellow); color: #3C1E1E; }
 .shop-act.is-done { background: #EAF7EF; color: #0B6E4C; }
 .shop-act.is-del { margin-left: auto; width: 27px; padding: 0; color: #5B6169; background: #FAFBFC; }
+
+/* 진행 상태 칩 — 쿠팡 장바구니·배민·쿠팡이츠 공용 (한 번 누르면 가족방 알림) */
+.shop-steps { display: flex; align-items: center; gap: 2px; margin-top: 9px; flex-wrap: nowrap; }
+.shop-steps__label { flex: 0 0 auto; margin-right: 3px; font-size: 12px; font-weight: 800; color: #5C6067; }
+.shop-step {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #F4F5F7;
+  color: #58626D;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.shop-step.is-done { background: #EAF7EF; color: #0B6E4C; }
+.shop-step.is-on { background: var(--yellow); color: #3C1E1E; box-shadow: inset 0 0 0 1px #DCC000; }
+.shop-step__line { flex: 0 0 auto; width: 4px; height: 1px; background: #D6DCE2; }
+
+/* 택배 송장번호 + 조회 버튼 */
+.shop-item__track { margin-top: 6px; font-size: 13px; color: #5B6168; font-weight: 700; }
+.shop-item__track b { color: #26292E; font-weight: 800; letter-spacing: .01em; }
+.shop-track {
+  display: inline-flex; align-items: center;
+  height: 24px; padding: 0 8px; margin-left: 5px;
+  border-radius: 8px; background: #EAF2FF; color: #224C8C;
+  font-size: 12.5px; font-weight: 800; text-decoration: none; white-space: nowrap;
+}
 
 .shop-row2 { display: grid; grid-template-columns: 1fr 1.45fr; gap: 8px; }
 .shop-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

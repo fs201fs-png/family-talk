@@ -162,6 +162,16 @@
       <button id="pin-close" class="iconbtn iconbtn--sm" type="button" aria-label="공지 고정 해제">✕</button>
     </div>
 
+    <!-- 장바구니·배달 요약 (담겨 있거나 진행 중인 것이 있으면 자동으로 뜸) -->
+    <button id="cart-banner" class="cart-banner" type="button" hidden
+            aria-label="장바구니·배달 화면 열기" data-section="coupang">
+      <span class="cart-banner__body">
+        <span id="cart-banner-text" class="cart-banner__line"></span>
+        <span id="cart-banner-items" class="cart-banner__items"></span>
+      </span>
+      <span class="cart-banner__go" aria-hidden="true">열기 ›</span>
+    </button>
+
     <div id="messages" class="messages" aria-live="polite"></div>
 
     <div id="select-bar" class="select-bar" hidden aria-live="polite">

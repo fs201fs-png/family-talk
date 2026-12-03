@@ -13,10 +13,17 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.6.0';
+  const APP_VERSION = '1.6.1';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
+
+  // v1.6.1 — 쿠팡 장바구니 진행 상태(담김 → 주문완료 → 배송중 → 도착완료)
+  const SHOP_STATUSES = ['in_cart', 'ordered', 'shipping', 'arrived'];
+  const SHOP_RANK = { in_cart: 0, ordered: 1, shipping: 2, arrived: 3 };
+  // v1.6.1 — 배민 주문판의 1탭 배달 상태(주문완료 → 조리·배달중 → 도착완료)
+  const BM_DELIVERY = ['none', 'ordered', 'delivering', 'arrived'];
+  const BM_DELIVERY_RANK = { none: 0, ordered: 1, delivering: 2, arrived: 3 };
 
   let state = null;
   let tabId = Math.random().toString(36).slice(2, 10);
@@ -363,13 +370,22 @@ window.FT = (function () {
       if (!o) return;
       if (typeof o.link !== 'string') o.link = '';
       if (!Array.isArray(o.items)) o.items = [];
+      // v1.6.1: 1탭 배달 상태 — 예전 주문판에는 'none'을 채운다
+      if (BM_DELIVERY.indexOf(o.deliveryStatus) < 0) o.deliveryStatus = 'none';
+    });
+    (s.shoppingItems || []).forEach(function (i) {
+      if (!i) return;
+      // v1.6.1: 배송중 상태 · 택배 송장번호
+      if (SHOP_STATUSES.indexOf(i.status) < 0) i.status = 'in_cart';
+      if (typeof i.tracking !== 'string') i.tracking = cleanTracking(i.tracking);
+      if (typeof i.courier !== 'string') i.courier = '';
     });
     (s.coupangEats || []).forEach(function (o) {
       if (!o) return;
       if (!Array.isArray(o.items)) o.items = [];
       // v1.5.9: 메뉴 캡처 사진 목록 — 예전 카드(사진 없음)에는 빈 배열을 채운다
       if (!Array.isArray(o.photos)) o.photos = [];
-      if (o.status !== 'ordered' && o.status !== 'arrived') o.status = 'in_cart';
+      if (o.status !== 'ordered' && o.status !== 'delivering' && o.status !== 'arrived') o.status = 'in_cart';
       if (typeof o.url !== 'string') o.url = '';
       if (typeof o.store !== 'string') o.store = '';
     });
@@ -1921,8 +1937,8 @@ window.FT = (function () {
   function shoppingCounts() {
     const out = { cart: 0, ordered: 0, arrived: 0, total: 0 };
     (state.shoppingItems || []).forEach(function (i) {
-      if (i.status === 'ordered') out.ordered++;
-      else if (i.status === 'arrived') out.arrived++;
+      if (i.status === 'arrived') out.arrived++;
+      else if (i.status === 'ordered' || i.status === 'shipping') out.ordered++;
       else out.cart++;
     });
     out.total = out.cart + out.ordered + out.arrived;
@@ -1937,6 +1953,19 @@ window.FT = (function () {
     return Math.round((Number(item.price) || 0) * (Number(item.qty) || 0));
   }
   function cleanShipping(v) { return v === 'normal' ? 'normal' : 'rocket'; }
+
+  /* 택배 송장번호 — 숫자만 남기고 4자리 미만은 비워 둔다 (선택 입력) */
+  function cleanTracking(v) {
+    const t = String(v == null ? '' : v).replace(/[^0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+    return t.replace(/[^0-9]/g, '').length >= 4 ? t : '';
+  }
+
+  /* 송장번호 → 택배 조회 링크 (네이버 검색이 운송장 조회 결과를 바로 보여 준다) */
+  function trackingUrl(code) {
+    const t = cleanTracking(code);
+    if (!t) return '';
+    return 'https://search.naver.com/search.naver?query=' + encodeURIComponent(t);
+  }
 
   function addShoppingItem(opts) {
     const id = myId();
@@ -1956,7 +1985,8 @@ window.FT = (function () {
       id: uid('shop'), name: name, qty: qty, price: price, shipping: cleanShipping(o.shipping),
       url: url, requesterId: id, status: 'in_cart', ordererId: null,
       note: String(o.note || '').trim().slice(0, 60), messageId: o.messageId || null,
-      createdAt: Date.now(), orderedAt: null, arrivedAt: null
+      tracking: cleanTracking(o.tracking), courier: String(o.courier || '').trim().slice(0, 20),
+      createdAt: Date.now(), orderedAt: null, shippingAt: null, arrivedAt: null
     };
     state.shoppingItems.push(item);
     persist();
@@ -1983,54 +2013,89 @@ window.FT = (function () {
       item.url = /^https?:\/\/[^\s]+$/i.test(url) ? url : '';
     }
     if (typeof p.note === 'string') item.note = p.note.trim().slice(0, 60);
+    if (typeof p.tracking === 'string') item.tracking = cleanTracking(p.tracking);
+    if (typeof p.courier === 'string') item.courier = p.courier.trim().slice(0, 20);
     persist();
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true, item: item };
   }
 
-  function markShoppingOrdered(itemId, note) {
-    const item = shoppingItem(itemId);
-    const id = myId();
-    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
-    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
-    if (item.status !== 'in_cart') return { ok: false, error: '이미 주문한 품목이에요.' };
-    item.status = 'ordered';
-    item.ordererId = id;
-    item.orderedAt = Date.now();
-    if (typeof note === 'string' && note.trim()) item.note = note.trim().slice(0, 60);
+  /* 진행 상태를 한 번에 바꾸고, 가족방에 바로 상태 알림을 올린다 (v1.6.1 — 1탭 배송알림) */
+  function shopStatusText(item, status) {
     const who = me();
+    const qty = ' ×' + item.qty;
+    if (status === 'ordered') {
+      return '🛒 쿠팡 주문 완료 · ' + item.name + qty +
+        (who ? ' · 주문자 ' + who.name : '') + (item.note ? ' (' + item.note + ')' : '');
+    }
+    if (status === 'shipping') {
+      return '🚚 쿠팡 배송 시작했어요! · ' + item.name + qty +
+        (item.tracking ? ' · 송장 ' + item.tracking : '');
+    }
+    if (status === 'arrived') {
+      return '🎉 쿠팡 도착했어요! · ' + item.name + qty;
+    }
+    return '';
+  }
+
+  function setShoppingStatus(itemId, status, opts) {
+    const item = shoppingItem(itemId);
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (SHOP_STATUSES.indexOf(status) < 0) return { ok: false, error: '알 수 없는 상태예요.' };
+    const o = opts || {};
+    if (typeof o.note === 'string' && o.note.trim()) item.note = o.note.trim().slice(0, 60);
+    if (typeof o.tracking === 'string') item.tracking = cleanTracking(o.tracking);
+    if (item.status === status) return { ok: true, item: item, changed: false, message: null, text: '' };
+    item.status = status;
+    if (status === 'ordered') { item.ordererId = id; item.orderedAt = Date.now(); item.shippingAt = null; item.arrivedAt = null; }
+    if (status === 'shipping') {
+      if (!item.ordererId) item.ordererId = id;
+      if (!item.orderedAt) item.orderedAt = Date.now();
+      item.shippingAt = Date.now();
+      item.arrivedAt = null;
+    }
+    if (status === 'arrived') {
+      if (!item.ordererId) item.ordererId = id;
+      if (!item.orderedAt) item.orderedAt = Date.now();
+      item.arrivedAt = Date.now();
+    }
+    if (status === 'in_cart') { item.orderedAt = null; item.shippingAt = null; item.arrivedAt = null; }
+    const text = shopStatusText(item, status);
     const roomId = familyRoomId();
     let msg = null;
-    if (roomId) {
-      msg = sendMessage(roomId, {
-        type: 'text',
-        text: '🛒 쿠팡 주문 완료 · ' + item.name + ' ×' + item.qty +
-          (who ? ' · 주문자 ' + who.name : '') + (item.note ? ' (' + item.note + ')' : '')
-      });
-    }
+    if (roomId && text) msg = sendMessage(roomId, { type: 'text', text: text });
     persist();
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
-    return { ok: true, item: item, message: msg };
+    return { ok: true, item: item, changed: true, message: msg, text: text };
+  }
+
+  function markShoppingOrdered(itemId, note) {
+    const item = shoppingItem(itemId);
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    if (!myId()) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (item.status !== 'in_cart') return { ok: false, error: '이미 주문한 품목이에요.' };
+    return setShoppingStatus(itemId, 'ordered', { note: note });
+  }
+
+  function markShoppingShipping(itemId, opts) {
+    const item = shoppingItem(itemId);
+    if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
+    if (!myId()) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (item.status !== 'ordered') return { ok: false, error: '주문 완료된 품목만 배송중으로 바꿀 수 있어요.' };
+    return setShoppingStatus(itemId, 'shipping', opts);
   }
 
   function markShoppingArrived(itemId, note) {
     const item = shoppingItem(itemId);
     if (!item) return { ok: false, error: '품목을 찾을 수 없어요.' };
-    if (item.status !== 'ordered') return { ok: false, error: '주문 완료된 품목만 도착 체크할 수 있어요.' };
-    item.status = 'arrived';
-    item.arrivedAt = Date.now();
-    if (typeof note === 'string' && note.trim()) item.note = note.trim().slice(0, 60);
-    const roomId = familyRoomId();
-    let msg = null;
-    if (roomId) {
-      msg = sendMessage(roomId, { type: 'text', text: '📦 쿠팡 도착 완료 · ' + item.name + ' ×' + item.qty + ' 도착!' });
+    if (item.status !== 'ordered' && item.status !== 'shipping') {
+      return { ok: false, error: '주문 완료된 품목만 도착 체크할 수 있어요.' };
     }
-    persist();
-    emit({});
-    if (remote) remote.saveMeta(metaOf()).catch(function () {});
-    return { ok: true, item: item, message: msg };
+    return setShoppingStatus(itemId, 'arrived', { note: note });
   }
 
   function removeShoppingItem(itemId) {
@@ -2041,6 +2106,39 @@ window.FT = (function () {
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true };
+  }
+
+  /* =========================================================
+     📌 채팅방 상단 '장바구니·배달' 요약 (v1.6.1)
+     지금 담겨 있거나 진행 중인 것만 한 줄로 — 없는 항목은 빼고 보여 준다.
+     ========================================================= */
+  function shopNotice() {
+    const c = shoppingCounts();
+    const cActive = c.cart + c.ordered;              // 담김 + 주문·배송중
+    const bmOpen = (state.baeminOrders || []).filter(function (o) { return o.status === 'open'; });
+    const e = coupangEatsCounts();
+    const eActive = e.cart + e.ordered;
+    if (!cActive && !bmOpen.length && !eActive) return null;
+    const parts = [];
+    if (cActive) parts.push('쿠팡 ' + cActive + '건');
+    if (bmOpen.length) parts.push('배민 ' + bmOpen.length + '건(주문중)');
+    if (eActive) parts.push('쿠팡이츠 ' + eActive + '건');
+    const names = [];
+    shoppingList().forEach(function (i) { if (i.status !== 'arrived') names.push(i.name); });
+    bmOpen.slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).forEach(function (o) {
+      names.push(o.store || o.title);
+    });
+    coupangEatsList().forEach(function (o) { if (o.status !== 'arrived') names.push(coupangEatsLabel(o)); });
+    const shown = names.slice(0, 2);
+    const more = names.length - shown.length;
+    const countsText = parts.join(' · ');
+    return {
+      total: cActive + bmOpen.length + eActive,
+      countsText: countsText,
+      itemsText: shown.join(' · ') + (more > 0 ? ' 외 ' + more : ''),
+      section: cActive ? 'coupang' : (bmOpen.length ? 'baemin' : 'eats'),
+      text: '장바구니 · ' + countsText
+    };
   }
 
   /* =========================================================
@@ -2107,7 +2205,8 @@ window.FT = (function () {
       when: String(o.when || '').trim().slice(0, 30),
       link: link,
       roomId: roomId, createdBy: id, createdAt: Date.now(), status: 'open',
-      closedAt: null, payEntryId: null, messageId: null, items: []
+      closedAt: null, payEntryId: null, messageId: null, items: [],
+      deliveryStatus: 'none', deliveryBy: null, deliveryAt: null
     };
     state.baeminOrders.push(order);
     const msg = sendMessage(roomId, { type: 'baemin', text: title, baemin: { orderId: order.id } });
@@ -2235,6 +2334,40 @@ window.FT = (function () {
     return { ok: true, order: order };
   }
 
+  /* 배민 주문판도 1탭으로 주문완료 → 조리·배달중 → 도착완료를 가족방에 알린다 (v1.6.1) */
+  function baeminDeliveryLabel(status) {
+    if (status === 'arrived') return '도착완료';
+    if (status === 'delivering') return '조리·배달중';
+    if (status === 'ordered') return '주문완료';
+    return '';
+  }
+
+  function setBaeminDeliveryStatus(orderId, status) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (BM_DELIVERY.indexOf(status) < 0) return { ok: false, error: '알 수 없는 상태예요.' };
+    if ((order.deliveryStatus || 'none') === status) {
+      return { ok: true, order: order, changed: false, message: null, text: '' };
+    }
+    order.deliveryStatus = status;
+    order.deliveryBy = id;
+    order.deliveryAt = Date.now();
+    const label = order.store || order.title;
+    const text = status === 'ordered' ? '🛵 배민 주문 완료 · ' + label
+      : status === 'delivering' ? '🛵 배민 배달 중이에요! · ' + label
+      : status === 'arrived' ? '🎉 배민 도착했어요! · ' + label
+      : '';
+    const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
+    let msg = null;
+    if (roomId && text) msg = sendMessage(roomId, { type: 'text', text: text });
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, changed: true, message: msg, text: text };
+  }
+
   /* 배민 함께주문 링크를 가족방에 그대로 올린다 — 가족이 링크만 누르면 같이 담을 수 있다 */
   function shareBaeminOrder(orderId) {
     const order = baeminOrder(orderId);
@@ -2268,7 +2401,8 @@ window.FT = (function () {
      🍽️ 쿠팡이츠 가족 공동 주문 (가게·메뉴 상세 · 상태 · 합계)
      ========================================================= */
   function eatsStatusRank(status) {
-    if (status === 'arrived') return 2;
+    if (status === 'arrived') return 3;
+    if (status === 'delivering') return 2;
     if (status === 'ordered') return 1;
     return 0;
   }
@@ -2301,9 +2435,8 @@ window.FT = (function () {
   function coupangEatsCounts() {
     const out = { cart: 0, ordered: 0, arrived: 0, total: 0 };
     (state.coupangEats || []).forEach(function (o) {
-      const rank = eatsStatusRank(o.status);
-      if (rank === 2) out.arrived++;
-      else if (rank === 1) out.ordered++;
+      if (o.status === 'arrived') out.arrived++;
+      else if (o.status === 'ordered' || o.status === 'delivering') out.ordered++;
       else out.cart++;
     });
     out.total = out.cart + out.ordered + out.arrived;
@@ -2552,38 +2685,46 @@ window.FT = (function () {
     return { ok: true, order: order };
   }
 
-  /* 진행 상태 — 담김 → 주문완료 → 배달완료 (되돌리기도 허용) */
+  /* 진행 상태 — 담김 → 주문완료 → 배달중 → 도착완료 (되돌리기도 허용)
+     탭 한 번에 가족방으로 상태 알림이 올라가고 웹 푸시도 함께 나간다 */
   function setCoupangEatsStatus(storeId, status) {
     const order = coupangEatsStore(storeId);
     if (!order) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
-    if (status !== 'in_cart' && status !== 'ordered' && status !== 'arrived') {
+    if (status !== 'in_cart' && status !== 'ordered' && status !== 'delivering' && status !== 'arrived') {
       return { ok: false, error: '알 수 없는 상태예요.' };
     }
     if (status !== 'in_cart' && !coupangEatsItems(order).length && !coupangEatsPhotos(order).length) {
       return { ok: false, error: '메뉴 캡처나 메뉴를 하나 이상 올려 주세요.' };
     }
+    if (order.status === status) return { ok: true, order: order, changed: false, message: null, text: '' };
     order.status = status;
-    if (status === 'ordered') order.orderedAt = Date.now();
+    if (status === 'ordered') { order.orderedAt = Date.now(); order.deliveringAt = null; order.arrivedAt = null; }
+    if (status === 'delivering') {
+      if (!order.orderedAt) order.orderedAt = Date.now();
+      order.deliveringAt = Date.now();
+      order.arrivedAt = null;
+    }
     if (status === 'arrived') {
       order.arrivedAt = Date.now();
       if (!order.orderedAt) order.orderedAt = Date.now();
     }
-    if (status === 'in_cart') { order.orderedAt = null; order.arrivedAt = null; }
+    if (status === 'in_cart') { order.orderedAt = null; order.deliveringAt = null; order.arrivedAt = null; }
     const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
     let msg = null;
-    if (roomId && status !== 'in_cart') {
-      const total = coupangEatsStoreTotal(order);
-      msg = sendMessage(roomId, {
-        type: 'text',
-        text: (status === 'ordered' ? '🍽️ 쿠팡이츠 주문 완료 · ' : '🛵 쿠팡이츠 배달 완료 · ') +
-          coupangEatsLabel(order) + (total > 0 ? ' · ' + fmtWon(total) + '원' : '') +
-          (status === 'arrived' ? ' 도착!' : '')
-      });
-    }
+    const total = coupangEatsStoreTotal(order);
+    const label = coupangEatsLabel(order);
+    const text = status === 'ordered'
+      ? '🍽️ 쿠팡이츠 주문 완료 · ' + label + (total > 0 ? ' · ' + fmtWon(total) + '원' : '')
+      : status === 'delivering'
+        ? '🛵 쿠팡이츠 배달 중이에요! · ' + label + (total > 0 ? ' · ' + fmtWon(total) + '원' : '')
+        : status === 'arrived'
+          ? '🎉 쿠팡이츠 도착했어요! · ' + label
+          : '';
+    if (roomId && text) msg = sendMessage(roomId, { type: 'text', text: text });
     persist();
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
-    return { ok: true, order: order, message: msg };
+    return { ok: true, order: order, changed: true, message: msg, text: text };
   }
 
   /* 쿠팡이츠 가게 링크 + 담은 메뉴를 가족방에 공유 */
@@ -3102,8 +3243,14 @@ window.FT = (function () {
     addShoppingItem: addShoppingItem,
     updateShoppingItem: updateShoppingItem,
     markShoppingOrdered: markShoppingOrdered,
+    markShoppingShipping: markShoppingShipping,
     markShoppingArrived: markShoppingArrived,
+    setShoppingStatus: setShoppingStatus,
+    shopStatusText: shopStatusText,
     removeShoppingItem: removeShoppingItem,
+    shopNotice: shopNotice,
+    cleanTracking: cleanTracking,
+    trackingUrl: trackingUrl,
     // 배민 가족 공동 주문판
     baeminList: baeminList,
     baeminOrder: baeminOrder,
@@ -3119,6 +3266,8 @@ window.FT = (function () {
     closeBaeminOrder: closeBaeminOrder,
     deleteBaeminOrder: deleteBaeminOrder,
     shareBaeminOrder: shareBaeminOrder,
+    baeminDeliveryLabel: baeminDeliveryLabel,
+    setBaeminDeliveryStatus: setBaeminDeliveryStatus,
     // 🍽️ 쿠팡이츠 가족 공동 주문
     coupangEatsList: coupangEatsList,
     coupangEatsStore: coupangEatsStore,

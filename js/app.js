@@ -626,6 +626,11 @@
     ['가족 초대하기', [
       '가족 탭의 <b>초대 카드 → 공유</b> → 카톡·문자로 보내요.',
       '받은 사람은 초대코드와 이름만 넣으면 들어와요.'
+    ]],
+    ['장바구니 요약 · 1탭 배송알림', [
+      '담겨 있거나 진행 중인 쿠팡·배민·쿠팡이츠가 있으면 채팅방 위에 <b>📌 장바구니</b> 한 줄이 자동으로 떠요. 누르면 바로 그 화면으로 가요.',
+      '품목·가게 카드의 <b>담김 → 주문완료 → 배송중 → 도착완료</b> 칩을 한 번 누르면 가족방에 <b>🚚 배송 시작했어요!</b> 처럼 알림이 올라가요.',
+      '쿠팡 품목을 고쳐 <b>택배 송장번호</b>를 넣으면 카드에 <b>택배 조회</b> 버튼이 생겨요.'
     ]]
   ];
 
@@ -712,6 +717,11 @@
       '방장은 설정에서 <b>초대코드 변경</b>, <b>가족 추가·수정·삭제</b> 를 할 수 있어요.',
       '다른 가족에게는 이 버튼이 보이지 않아요.'
     ]],
+    ['장바구니 요약 · 1탭 배송알림', [
+      '담겨 있거나 진행 중인 쿠팡·배민·쿠팡이츠가 있으면 채팅방 위에 <b>📌 장바구니</b> 한 줄이 자동으로 떠요. 누르면 바로 그 화면으로 가요.',
+      '품목·가게 카드의 <b>담김 → 주문완료 → 배송중 → 도착완료</b> 칩을 한 번 누르면 가족방에 <b>🚚 배송 시작했어요!</b> 처럼 알림이 올라가요.',
+      '쿠팡 품목을 고쳐 <b>택배 송장번호</b>를 넣으면 카드에 <b>택배 조회</b> 버튼이 생겨요.'
+    ]],
     ['안 읽은 톡 숫자', [
       '홈 화면 아이콘의 안 읽은 톡 숫자는 아이폰 버전에 따라 안 보일 수 있어요.',
       '그때는 앱 안 <b>채팅</b> 탭의 숫자를 봐 주세요.'
@@ -731,7 +741,7 @@
   }
 
   function guideHTML() {
-    const version = (FT && FT.APP_VERSION) || '1.6.0';
+    const version = (FT && FT.APP_VERSION) || '1.6.1';
     const tab = function (id, label) {
       const on = guideTab === id;
       return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
@@ -1976,7 +1986,9 @@
   function coupangSectionHTML() {
     const c = FT.shoppingCounts();
     const cart = FT.shoppingByStatus('in_cart');
-    const ordered = FT.shoppingByStatus('ordered');
+    // 배송중도 택배 보드에 남는다 (v1.6.1)
+    const ordered = FT.shoppingByStatus('shipping').concat(FT.shoppingByStatus('ordered'))
+      .sort(function (a, b) { return (b.orderedAt || b.createdAt) - (a.orderedAt || a.createdAt); });
     const arrived = FT.shoppingByStatus('arrived');
     const list = function (items, empty) {
       return items.length
@@ -2000,23 +2012,40 @@
       list(ordered.concat(arrived), '주문한 품목이 없어요.<br>장바구니에서 주문완료를 눌러 보세요.');
   }
 
+  function shopStatusLabel(status) {
+    return status === 'arrived' ? '도착완료' : status === 'shipping' ? '배송중'
+      : status === 'ordered' ? '주문완료' : '담김';
+  }
+
+  /* 품목 카드의 진행 상태 칩 — 한 번 누르면 상태가 바뀌고 가족방에 알림이 간다 */
+  function shopStepsHTML(item) {
+    const rankNow = { in_cart: 0, ordered: 1, shipping: 2, arrived: 3 }[item.status] || 0;
+    return [['in_cart', '담김'], ['ordered', '주문완료'], ['shipping', '배송중'], ['arrived', '도착완료']].map(function (s) {
+      const rankThis = { in_cart: 0, ordered: 1, shipping: 2, arrived: 3 }[s[0]];
+      const on = item.status === s[0];
+      const act = s[0] === 'in_cart' ? 'shop-cart'
+        : s[0] === 'ordered' ? 'shop-order'
+        : s[0] === 'shipping' ? 'shop-ship' : 'shop-arrive';
+      return '<button class="shop-step' + (on ? ' is-on' : '') + (rankThis < rankNow ? ' is-done' : '') + '" type="button" ' +
+        'data-act="' + act + '" data-id="' + esc(item.id) + '" data-status="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + '</button>';
+    }).join('<i class="shop-step__line"></i>');
+  }
+
   function shopItemHTML(item) {
     const who = memberById(item.requesterId);
     const orderer = memberById(item.ordererId);
     const lineTotal = FT.shoppingLineTotal(item);
-    const statusLabel = item.status === 'arrived' ? '도착완료' : item.status === 'ordered' ? '주문완료' : '담김';
+    const statusLabel = shopStatusLabel(item.status);
     const ship = item.shipping === 'normal'
       ? '<span class="shop-ship is-normal">📦 일반배송</span>'
       : '<span class="shop-ship is-rocket">🚀 로켓배송</span>';
-    const priceText = item.price > 0
-      ? FT.fmtWon(item.price) + '원' + (item.qty > 1 ? ' × ' + item.qty + ' = ' + FT.fmtWon(lineTotal) + '원' : '')
-      : '가격 미정';
     const noteBits = [];
     if (orderer) noteBits.push('주문자 ' + orderer.name);
     if (item.note) noteBits.push(item.note);
     const openUrl = item.url
       ? item.url
       : 'https://www.coupang.com/np/search?q=' + encodeURIComponent(item.name);
+    const trackUrl = item.tracking && FT.trackingUrl ? FT.trackingUrl(item.tracking) : '';
     return '<li class="shop-item is-' + esc(item.status) + '">' +
       '<div class="shop-item__top">' + ship +
         '<span class="shop-state is-' + esc(item.status) + '">' + statusLabel + '</span></div>' +
@@ -2027,16 +2056,16 @@
           : '<span class="shop-tbd">가격 미정</span> · ' + item.qty + '개') +
         (who ? ' · 요청 ' + esc(who.name) : '') + '</p>' +
       (noteBits.length ? '<p class="shop-item__note">🚚 ' + esc(noteBits.join(' · ')) + '</p>' : '') +
+      (trackUrl
+        ? '<p class="shop-item__track">📮 송장 <b>' + esc(item.tracking) + '</b>' +
+          '<a class="shop-track" href="' + esc(trackUrl) + '" target="_blank" rel="noopener noreferrer">택배 조회 ↗</a></p>'
+        : '') +
       '<a class="shop-openbig" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer" ' +
         'data-act="coupang-open" data-id="' + item.id + '">🛒 ' +
         (item.url ? '쿠팡 바로 열기' : '쿠팡에서 찾기') + '</a>' +
+      '<div class="shop-steps" aria-label="진행 상태">' + shopStepsHTML(item) + '</div>' +
       '<div class="shop-item__acts">' +
         '<button class="shop-act" type="button" data-act="shop-edit" data-id="' + item.id + '">수정</button>' +
-        (item.status === 'in_cart'
-          ? '<button class="shop-act is-primary" type="button" data-act="shop-order" data-id="' + item.id + '">주문완료</button>'
-          : item.status === 'ordered'
-            ? '<button class="shop-act is-primary" type="button" data-act="shop-arrive" data-id="' + item.id + '">도착완료</button>'
-            : '<span class="shop-act is-done">도착 완료 ✓</span>') +
         '<button class="shop-act" type="button" data-act="shop-split" data-id="' + item.id + '">💸 N빵</button>' +
         '<button class="shop-act is-del" type="button" data-act="shop-del" data-id="' + item.id + '" aria-label="품목 삭제">✕</button>' +
       '</div></li>';
@@ -2047,9 +2076,9 @@
     const item = o.id ? FT.shoppingItem(o.id) : null;
     shopForm = item
       ? { id: item.id, name: item.name, qty: item.qty, price: item.price, shipping: item.shipping,
-          url: item.url || '', note: item.note || '', messageId: item.messageId || null }
+          url: item.url || '', note: item.note || '', tracking: item.tracking || '', messageId: item.messageId || null }
       : { id: null, name: o.name || '', qty: o.qty || 1, price: o.price || 0, shipping: o.shipping || 'rocket',
-          url: o.url || '', note: '', messageId: o.messageId || null };
+          url: o.url || '', note: '', tracking: o.tracking || '', messageId: o.messageId || null };
     $('#shop-item-title').textContent = item ? '✏️ 품목 수정' : '🛒 쿠팡 장바구니 담기';
     el.shopItemBody.innerHTML = shopItemSheetHTML();
     openSheet(el.shopItemSheet);
@@ -2082,6 +2111,9 @@
         '<p class="pay-form__label">메모 <span>선택</span></p>' +
         '<input id="shop-note" class="pay-input" type="text" maxlength="60" value="' + esc(f.note) + '" ' +
           'placeholder="예: 목요일 도착 예정" aria-label="메모">' +
+        '<p class="pay-form__label">택배 송장번호 <span>선택</span></p>' +
+        '<input id="shop-tracking" class="pay-input" type="text" inputmode="numeric" maxlength="24" value="' + esc(f.tracking || '') + '" ' +
+          'placeholder="송장번호를 넣으면 택배 조회 버튼이 생겨요" aria-label="택배 송장번호">' +
       '</div>' +
       '<p class="pay-form__sum">예상 합계 <b id="shop-total">' +
         (total > 0 ? FT.fmtWon(total) + '원' : '가격 미정') + '</b></p>' +
@@ -2100,6 +2132,8 @@
     if (urlEl) shopForm.url = urlEl.value.trim();
     const noteEl = $('#shop-note');
     if (noteEl) shopForm.note = noteEl.value;
+    const trackEl = $('#shop-tracking');
+    if (trackEl) shopForm.tracking = trackEl.value;
   }
 
   function refreshShopTotal() {
@@ -2113,7 +2147,7 @@
   function submitShopItem() {
     readShopInputs();
     const f = shopForm;
-    const payload = { name: f.name, qty: f.qty, price: f.price, shipping: f.shipping, url: f.url, note: f.note };
+    const payload = { name: f.name, qty: f.qty, price: f.price, shipping: f.shipping, url: f.url, note: f.note, tracking: f.tracking };
     const res = f.id
       ? FT.updateShoppingItem(f.id, payload)
       : FT.addShoppingItem(Object.assign({ messageId: f.messageId }, payload));
@@ -2203,6 +2237,25 @@
         : '<p class="shop-empty">아직 공유한 함께주문이 없어요.<br>링크를 붙여넣고 가족방에 올려 보세요.</p>');
   }
 
+  /* 배민 주문판의 1탭 배달 상태 칩 (v1.6.1) */
+  function baeminDeliveryText(status) {
+    return status === 'arrived' ? '도착완료' : status === 'delivering' ? '조리·배달중'
+      : status === 'ordered' ? '주문완료' : '';
+  }
+
+  function baeminDeliveryChipsHTML(order) {
+    const cur = order.deliveryStatus || 'none';
+    const rankNow = { none: 0, ordered: 1, delivering: 2, arrived: 3 }[cur] || 0;
+    const steps = [['ordered', '주문완료'], ['delivering', '조리·배달중'], ['arrived', '도착완료']].map(function (s) {
+      const rankThis = { ordered: 1, delivering: 2, arrived: 3 }[s[0]];
+      const on = cur === s[0];
+      return '<button class="shop-step' + (on ? ' is-on' : '') + (rankThis < rankNow ? ' is-done' : '') + '" type="button" ' +
+        'data-act="bm-status" data-id="' + esc(order.id) + '" data-status="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + '</button>';
+    }).join('<i class="shop-step__line"></i>');
+    return '<div class="shop-steps bm-delivery" aria-label="배달 상태">' +
+      '<span class="shop-steps__label">배달</span>' + steps + '</div>';
+  }
+
   function baeminRowHTML(order) {
     const totals = FT.baeminMemberTotals(order);
     const qty = FT.baeminItems(order).reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0);
@@ -2229,6 +2282,7 @@
         : '<p class="bm-row__nolink">🔗 함께주문 링크 없음 · 메뉴를 직접 담았어요</p>') +
       '<div class="bm-row__sum"><b>' + FT.fmtWon(total) + '원</b>' +
         '<span>' + totals.length + '명 · ' + qty + '개' + (creator ? ' · ' + esc(creator.name) + ' 열음' : '') + '</span></div>' +
+      (closed ? '' : baeminDeliveryChipsHTML(order)) +
       '<div class="bm-bigbar">' + acts + '</div>' +
       '<div class="bm-row__acts">' +
         '<button class="mini-act" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
@@ -2242,7 +2296,8 @@
      🍽️ 쿠팡이츠 탭 — 링크 1칸 + 메뉴 캡처 (v1.5.9 · 글자 입력 제로)
      ========================================================= */
   function eatsStatusLabel(status) {
-    return status === 'arrived' ? '배달완료' : status === 'ordered' ? '주문완료' : '담김';
+    return status === 'arrived' ? '도착완료' : status === 'delivering' ? '배달중'
+      : status === 'ordered' ? '주문완료' : '담김';
   }
 
   function coupangEatsSectionHTML() {
@@ -2305,9 +2360,9 @@
     const label = FT.coupangEatsLabel(order);
     const total = FT.coupangEatsStoreTotal(order);
     const status = order.status;
-    const steps = [['in_cart', '담김'], ['ordered', '주문완료'], ['arrived', '배달완료']].map(function (s) {
-      const rankNow = status === 'arrived' ? 2 : status === 'ordered' ? 1 : 0;
-      const rankThis = s[0] === 'arrived' ? 2 : s[0] === 'ordered' ? 1 : 0;
+    const steps = [['in_cart', '담김'], ['ordered', '주문완료'], ['delivering', '배달중'], ['arrived', '도착완료']].map(function (s) {
+      const rankNow = status === 'arrived' ? 3 : status === 'delivering' ? 2 : status === 'ordered' ? 1 : 0;
+      const rankThis = s[0] === 'arrived' ? 3 : s[0] === 'delivering' ? 2 : s[0] === 'ordered' ? 1 : 0;
       const on = status === s[0];
       return '<button class="eats-step' + (on ? ' is-on' : '') + (rankThis < rankNow ? ' is-done' : '') + '" type="button" ' +
         'data-act="eats-status" data-id="' + esc(order.id) + '" data-status="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + '</button>';
@@ -2553,11 +2608,12 @@
   function setEatsStatus(storeId, status) {
     const res = FT.setCoupangEatsStatus(storeId, status);
     if (!res.ok) { toast(res.error); return; }
-    const label = status === 'arrived' ? '배달완료' : status === 'ordered' ? '주문완료' : '담김';
-    toast('🍽️ ' + res.order.store + ' · ' + label + '로 바꿨어요');
+    const label = eatsStatusLabel(status);
+    toast(res.changed === false ? '이미 ' + label + '예요'
+      : '🍽️ ' + (res.order.store || '쿠팡이츠') + ' · ' + label + '로 바꿨어요 · 가족방에 알렸어요');
     renderAppbar();
     if (currentTab === 'shop') renderView();
-    if (currentRoomId) renderMessages(false);
+    if (currentRoomId) { renderMessages(false); renderCartBanner(); }
   }
 
   function openBaeminNewSheet(opts) {
@@ -3534,6 +3590,7 @@
     el.chat.setAttribute('aria-hidden', 'false');
     renderChatHeader();
     renderPinnedBanner();
+    renderCartBanner();
     renderMessages(true);
     FT.markRead(roomId);
     scheduleBadgeSync(roomId);
@@ -3573,6 +3630,20 @@
     el.pinText.textContent = FT.previewOf(pinned);
     banner.setAttribute('data-id', pinned.id);
     banner.title = sender ? sender.name + '님의 공지' : '공지';
+  }
+
+  /* 채팅방 상단 '장바구니·배달' 요약 배너 (v1.6.1)
+     담겨 있거나 진행 중인 쿠팡·배민·쿠팡이츠가 있으면 한 줄로 자동으로 띄운다 */
+  function renderCartBanner() {
+    const box = el.cartBanner;
+    if (!box) return;
+    const notice = FT.shopNotice ? FT.shopNotice() : null;
+    if (!notice) { box.hidden = true; return; }
+    box.hidden = false;
+    box.setAttribute('data-section', notice.section);
+    box.title = '쇼핑·배달 열기 · ' + notice.countsText;
+    if (el.cartBannerText) el.cartBannerText.textContent = '📌 ' + notice.text;
+    if (el.cartBannerItems) el.cartBannerItems.textContent = notice.itemsText;
   }
 
   function isTypingHere() {
@@ -4962,16 +5033,27 @@
       else if (act === 'shop-section') { shopSection = id; renderAppbar(); renderView(); }
       else if (act === 'shop-add') openShopItemSheet({});
       else if (act === 'shop-edit') openShopItemSheet({ id: id });
-      else if (act === 'shop-order') {
-        const r = FT.markShoppingOrdered(id);
-        toast(r.ok ? '주문 완료로 기록했어요 · 단톡방에 알렸어요' : r.error);
+      else if (act === 'shop-order' || act === 'shop-ship' || act === 'shop-arrive' || act === 'shop-cart') {
+        const status = act === 'shop-order' ? 'ordered' : act === 'shop-ship' ? 'shipping'
+          : act === 'shop-arrive' ? 'arrived' : 'in_cart';
+        const r = FT.setShoppingStatus(id, status);
+        if (!r.ok) { toast(r.error); return; }
+        const done = { ordered: '🛒 주문 완료 · 가족방에 알렸어요', shipping: '🚚 배송중 · 가족방에 알렸어요',
+          arrived: '🎉 도착 완료 · 가족방에 알렸어요', in_cart: '담김으로 되돌렸어요' }[status];
+        toast(r.changed === false ? '이미 ' + shopStatusLabel(status) + '예요' : done);
         renderAppbar();
         if (currentTab === 'shop') renderView();
-      } else if (act === 'shop-arrive') {
-        const r = FT.markShoppingArrived(id);
-        toast(r.ok ? '도착 완료로 체크했어요' : r.error);
+        if (currentRoomId) { renderMessages(false); renderCartBanner(); }
+      } else if (act === 'bm-status') {
+        const status = btn.getAttribute('data-status');
+        const r = FT.setBaeminDeliveryStatus(id, status);
+        if (!r.ok) { toast(r.error); return; }
+        const done = { ordered: '🛵 배민 주문 완료 · 가족방에 알렸어요', delivering: '🛵 배달 중 · 가족방에 알렸어요',
+          arrived: '🎉 도착 완료 · 가족방에 알렸어요' }[status];
+        toast(r.changed === false ? '이미 ' + FT.baeminDeliveryLabel(status) + '예요' : done);
         renderAppbar();
         if (currentTab === 'shop') renderView();
+        if (currentRoomId) { renderMessages(false); renderCartBanner(); }
       } else if (act === 'shop-split') {
         const item = FT.shoppingItem(id);
         const lineTotal = FT.shoppingLineTotal(item);
@@ -5151,6 +5233,14 @@
         setTimeout(function () { node.classList.remove('msg--flash'); }, 1400);
       }
     });
+    // 장바구니 요약 배너 — 탭 한 번에 쇼핑·배달 화면으로
+    if (el.cartBanner) {
+      el.cartBanner.addEventListener('click', function () {
+        const section = el.cartBanner.getAttribute('data-section') || 'coupang';
+        if (currentRoomId) closeRoom();
+        openShop(section);
+      });
+    }
 
     /* 길게 누르기 */
     el.messages.addEventListener('pointerdown', function (e) {
@@ -5788,6 +5878,7 @@
     if (currentRoomId) {
       renderChatHeader();
       renderPinnedBanner();
+      renderCartBanner();
       renderMessages(false);
       scheduleRead();
     }
@@ -5839,6 +5930,9 @@
     el.pinBanner = $('#pin-banner');
     el.pinText = $('#pin-text');
     el.pinClose = $('#pin-close');
+    el.cartBanner = $('#cart-banner');
+    el.cartBannerText = $('#cart-banner-text');
+    el.cartBannerItems = $('#cart-banner-items');
     el.replyBar = $('#reply-bar');
     el.replyCancel = $('#reply-cancel');
     el.stickerPanel = $('#sticker-panel');

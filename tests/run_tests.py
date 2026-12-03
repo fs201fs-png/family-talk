@@ -1263,8 +1263,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v21)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v21", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v22)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v22", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1584,14 +1584,14 @@ def run():
         sw_src = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
         store_src = open(os.path.join(ROOT, "js", "store.js"), encoding="utf-8").read()
         app_src = open(os.path.join(ROOT, "js", "app.js"), encoding="utf-8").read()
-        check("sw.js 캐시 family-talk-v21", "const CACHE = 'family-talk-v21'" in sw_src)
+        check("sw.js 캐시 family-talk-v22", "const CACHE = 'family-talk-v22'" in sw_src)
         check("sw.js 공유 쿼리 이동 요청 통과", "share_text" in sw_src)
         check("sw.js 알림 silent:false", "silent: false" in sw_src)
         check("sw.js 알림 vibrate", "vibrate: [250, 100, 250]" in sw_src)
         check("sw.js 알림 renotify:true", "renotify: true" in sw_src)
         check("sw.js 숫자 배지·메시지 처리",
               all(k in sw_src for k in ("setAppBadge", "clearAppBadge", "ft-sync-badge", "ft-clear-badge")))
-        check("앱 버전 1.6.0", "APP_VERSION = '1.6.0'" in store_src)
+        check("앱 버전 1.6.1", "APP_VERSION = '1.6.1'" in store_src)
         check("방장 판별·배지 UI", "function isAdmin(" in store_src and "role-badge--admin" in app_src)
 
         def badge_ctx(standalone=False):
@@ -1971,7 +1971,7 @@ def run():
         sp5.click('#settings-body [data-act="open-guide"]')
         sp5.wait_for_timeout(600)
         check("사용 설명서 열림", sp5.is_visible("#guide-sheet"))
-        check("사용 설명서 상단 버전 v1.6.0", "가족톡 v1.6.0" in sp5.inner_text(".guide-head"),
+        check("사용 설명서 상단 버전 v1.6.1", "가족톡 v1.6.1" in sp5.inner_text(".guide-head"),
               sp5.inner_text(".guide-head").replace("\n", " / "))
         check("안드로이드·아이폰 탭 2개", sp5.eval_on_selector_all(".guide-tab", "els => els.length") == 2,
               sp5.eval_on_selector_all(".guide-tab", "els => els.map(e => e.innerText.trim())"))
@@ -1982,7 +1982,7 @@ def run():
               all(k in and_text for k in ("크롬", "홈 화면에 추가", "공유 목록", "숫자")), and_text[:80])
         check("안내에 알림 켜기·테스트 알림·앱 내 알림 소리·방장",
               all(k in and_text for k in ("테스트 알림", "앱 내 알림 소리", "미리듣기", "방장", "초대코드")))
-        check("안드로이드 단계 18개(새 톡방·여행·배민·쿠팡이츠 포함)", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 18,
+        check("안드로이드 단계 19개(새 톡방·여행·배민·쿠팡이츠·배송알림 포함)", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 19,
               sp5.eval_on_selector_all(".guide-step b", "els => els.map(e => e.innerText)"))
         guide_overflow = overflow(sp5)
         check("사용 설명서 가로 오버플로 0px(390px)",
@@ -1997,7 +1997,7 @@ def run():
               "사파리" in iphone_text)
         check("아이폰 안내 — 홈 화면 추가·복사한 내용 채우기",
               all(k in iphone_text for k in ("홈 화면에 추가", "📋 복사한 내용 채우기", "붙여넣기")), iphone_text[:80])
-        check("아이폰 단계 18개", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 18)
+        check("아이폰 단계 19개", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 19)
         sp5.screenshot(path=os.path.join(SHOTS, "22-guide-iphone.png"))
         sp5.click('#guide-sheet [data-close-sheet]')
         sp5.wait_for_timeout(300)
@@ -2350,7 +2350,7 @@ def run():
         vp.wait_for_timeout(600)
         head = vp.inner_text(".guide-head")
         guide_txt = vp.inner_text(".guide-steps")
-        check("설명서 버전 v1.6.0", "가족톡 v1.6.0" in head, head.replace("\n", " / "))
+        check("설명서 버전 v1.6.1", "가족톡 v1.6.1" in head, head.replace("\n", " / "))
         check("설명서(안드로이드)에 여행 조건·배민 복사·쿠팡 바로 열기",
               "인원" in guide_txt and "기간" in guide_txt and "이동" in guide_txt and
               "담은 메뉴 전체 복사" in guide_txt and "쿠팡 바로 열기" in guide_txt and "가격 미정" in guide_txt)
@@ -2996,7 +2996,7 @@ def run():
         v8.click("#lightbox-close")
         v8.wait_for_timeout(450)
 
-        # 18-3d. 상태 칩 담김 → 주문완료 → 배달완료
+        # 18-3d. 상태 칩 담김 → 주문완료 → 배달중 → 도착완료
         mc_card.locator('[data-act="eats-status"][data-status="ordered"]').click()
         v8.wait_for_timeout(700)
         st1 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", multi["id"])
@@ -3007,9 +3007,9 @@ def run():
         v8.locator('.eats-store[data-store="%s"] [data-act="eats-status"][data-status="arrived"]' % multi["id"]).click()
         v8.wait_for_timeout(700)
         st2 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", multi["id"])
-        msg2 = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 배달 완료') >= 0);
+        msg2 = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 도착했어요') >= 0);
                   return l.length ? l[l.length - 1].text : ''; }""")
-        check("'배달완료' 칩 + 가족방 알림", st2 == "arrived" and "도착" in msg2, [st2, msg2])
+        check("'도착완료' 칩 + 가족방 알림", st2 == "arrived" and "도착" in msg2, [st2, msg2])
 
         # 18-3e. 💸 N빵 정산 (총액만 입력) · 💬 가족방 공유
         v8.locator('.eats-store[data-store="%s"] [data-act="eats-split"]' % multi["id"]).click()
@@ -3287,6 +3287,170 @@ def run():
         check("초대코드로 새 가족이 들어오면 단톡방에 바로 참여",
               join["ok"] and join["added"] == 1 and join["inGroup"], join)
         c19.close()
+
+        # =====================================================
+        # 20. v1.6.1 — 채팅방 상단 장바구니 요약 · 1탭 배송알림 · 택배 송장 조회
+        # =====================================================
+        c20 = browser.new_context(viewport=MOBILE, device_scale_factor=2,
+                                  locale="ko-KR", timezone_id="Asia/Seoul")
+        c20.add_init_script(DEMO_INIT)
+        c20.add_init_script("try{localStorage.setItem('ft_autoreply','0')}catch(e){}")
+        v10 = c20.new_page()
+        v10.on("console", lambda m: CONSOLE_ERRORS.append(m.text)
+               if m.type == "error" and "incognito mode" not in m.text else None)
+        v10.on("pageerror", lambda e: PAGE_ERRORS.append(str(e)))
+        v10.goto(base)
+        v10.wait_for_selector("#login:not([hidden])", timeout=6000)
+        login(v10, "1234", "동경", "아빠")
+        v10.wait_for_timeout(500)
+
+        check("앱 버전 1.6.1", v10.evaluate("() => FT.APP_VERSION") == "1.6.1",
+              v10.evaluate("() => FT.APP_VERSION"))
+        sw_txt = v10.evaluate("() => fetch('sw.js').then(r => r.text())")
+        check("서비스워커 캐시 family-talk-v22", "family-talk-v22" in (sw_txt or ""),
+              (sw_txt or "")[:60].replace("\n", " "))
+
+        # --- 20-1. 채팅방 상단 요약 배너 ---
+        v10.click('.tab[data-tab="chats"]')
+        v10.wait_for_timeout(450)
+        v10.click('.chat-row[data-id="r_family"]')
+        v10.wait_for_selector(".chat.is-open", timeout=3000)
+        v10.wait_for_timeout(500)
+        check("채팅방 상단 '장바구니' 요약 배너", v10.is_visible("#cart-banner"),
+              v10.inner_text("#cart-banner").replace("\n", " | ") if v10.is_visible("#cart-banner") else "")  
+        banner_txt = v10.inner_text("#cart-banner").replace("\n", " | ") if v10.is_visible("#cart-banner") else ""
+        check("배너 = 📌 장바구니 · 쿠팡·배민·쿠팡이츠 건수",
+              "장바구니" in banner_txt and "쿠팡 2건" in banner_txt and
+              "배민 1건(주문중)" in banner_txt and "쿠팡이츠 1건" in banner_txt, banner_txt)
+        items_line = v10.inner_text("#cart-banner-items") if v10.is_visible("#cart-banner") else ""
+        check("배너에 품목·가게 1줄 요약",
+              ("곰표" in items_line or "땡초" in items_line or "한입" in items_line), items_line)
+        notice_obj = v10.evaluate("() => FT.shopNotice()")
+        check("shopNotice() — 진행 중 합계·이동할 섹션",
+              bool(notice_obj) and notice_obj["total"] == 4 and notice_obj["section"] == "coupang", notice_obj)
+        v10.screenshot(path=os.path.join(SHOTS, "37-v161-cart-notice.png"))
+        v10.click("#cart-banner")
+        v10.wait_for_timeout(600)
+        check("배너 탭 → 쇼핑·배달(쿠팡) 화면으로 바로 이동",
+              v10.is_visible(".shop-view") and v10.inner_text(".appbar__title") == "쇼핑·배달" and
+              "쿠팡" in v10.inner_text(".shop-seg__btn.is-active"),
+              v10.inner_text(".shop-seg__btn.is-active") if v10.locator(".shop-seg__btn.is-active").count() else "")
+
+        # --- 20-2. 쿠팡 장바구니 — 1탭 상태 칩 (주문완료 → 배송중 → 도착완료) ---
+        v10.evaluate("""() => { window.__push = 0; const o = window.FTPush.notify;
+            window.FTPush.notify = function (mm, rr) { window.__push++; return o.apply(this, arguments); }; }""")
+        v10.locator(".shop-item", has_text="곰표").locator('[data-act="shop-order"]').click()
+        v10.wait_for_timeout(500)
+        st1 = v10.evaluate("() => FT.shoppingItem('seed_shop1').status")
+        msg1 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡 주문 완료') >= 0);
+                 const m = l[l.length - 1]; return m ? {text: m.text, room: m.roomId} : null; }""")
+        check("쿠팡 '주문완료' 칩 1탭 → 상태 · 가족방 알림",
+              st1 == "ordered" and msg1 and "곰표" in msg1["text"] and msg1["room"] == "r_family", [st1, msg1])
+        check("상태 알림이 웹 푸시 경로로도 전달",
+              v10.evaluate("() => window.__push") >= 1, v10.evaluate("() => window.__push"))
+        v10.locator(".shop-item", has_text="곰표").locator('[data-act="shop-ship"]').click()
+        v10.wait_for_timeout(500)
+        st2 = v10.evaluate("() => FT.shoppingItem('seed_shop1').status")
+        msg2 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡 배송 시작했어요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("쿠팡 '배송중' 칩 1탭 → 🚚 배송 시작 알림",
+              st2 == "shipping" and "곰표" in msg2, [st2, msg2])
+        v10.locator(".shop-item", has_text="곰표").locator('[data-act="shop-arrive"]').click()
+        v10.wait_for_timeout(500)
+        st3 = v10.evaluate("() => FT.shoppingItem('seed_shop1').status")
+        msg3 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡 도착했어요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("쿠팡 '도착완료' 칩 1탭 → 🎉 도착 알림",
+              st3 == "arrived" and "곰표" in msg3, [st3, msg3])
+        check("품목 카드에 4단계 상태 칩",
+              v10.locator(".shop-item", has_text="곰표").locator(".shop-step").count() == 4,
+              v10.locator(".shop-item", has_text="곰표").locator(".shop-step").count())
+        check("같은 칩을 다시 누르면 알림을 또 올리지 않음",
+              v10.evaluate("""() => { const before = FT.state.messages.length;
+                  FT.setShoppingStatus('seed_shop1', 'arrived');
+                  return FT.state.messages.length - before; }""") == 0)
+
+        # --- 20-3. 송장번호 → 택배 조회 링크 ---
+        check("송장번호 → 네이버 택배 조회 링크",
+              "search.naver.com" in v10.evaluate("() => FT.trackingUrl('1234567890')") and
+              "1234567890" in v10.evaluate("() => FT.trackingUrl('1234567890')"),
+              v10.evaluate("() => FT.trackingUrl('1234567890')"))
+        check("송장번호가 없거나 짧으면 조회 링크 없음",
+              v10.evaluate("() => FT.trackingUrl('') === '' && FT.trackingUrl('12') === ''"))
+        v10.locator(".shop-item", has_text="곰표").locator('[data-act="shop-edit"]').click()
+        v10.wait_for_timeout(500)
+        check("품목 수정 시트에 '택배 송장번호(선택)' 칸", v10.is_visible("#shop-tracking"))
+        v10.fill("#shop-tracking", "1234567890")
+        v10.click('[data-act="save-shop-item"]')
+        v10.wait_for_timeout(500)
+        track = v10.evaluate("() => FT.shoppingItem('seed_shop1').tracking")
+        check("송장번호 저장", track == "1234567890", track)
+        track_href = v10.locator(".shop-item", has_text="곰표").locator(".shop-track").get_attribute("href")
+        check("카드의 '택배 조회' 버튼 = 송장번호 링크",
+              bool(track_href) and "search.naver.com" in track_href and "1234567890" in track_href, track_href)
+        check("송장번호가 카드에 표시", "1234567890" in v10.inner_text(".shop-item:has-text('곰표')") if v10.locator(".shop-item:has-text('곰표')").count() else False)
+        v10.wait_for_timeout(2600)   # 토스트가 사라진 뒤 기록
+        v10.screenshot(path=os.path.join(SHOTS, "38-v161-delivery-chips.png"))
+
+        # --- 20-4. 배민 주문판 — 1탭 배달 상태 ---
+        v10.click('[data-act="shop-section"][data-id="baemin"]')
+        v10.wait_for_timeout(600)
+        check("배민 카드에 배달 상태 칩 3개", v10.locator(".bm-row").first.locator(".shop-step").count() == 3,
+              v10.locator(".bm-row").first.locator(".shop-step").count())
+        v10.locator(".bm-row").first.locator('[data-act="bm-status"][data-status="delivering"]').click()
+        v10.wait_for_timeout(500)
+        bm1 = v10.evaluate("() => FT.baeminOrder('seed_bm1').deliveryStatus")
+        bmsg1 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('배민 배달 중이에요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("배민 '조리·배달중' 칩 1탭 → 🛵 배달 중 알림",
+              bm1 == "delivering" and "땡초치킨" in bmsg1, [bm1, bmsg1])
+        v10.locator(".bm-row").first.locator('[data-act="bm-status"][data-status="arrived"]').click()
+        v10.wait_for_timeout(500)
+        bm2 = v10.evaluate("() => FT.baeminOrder('seed_bm1').deliveryStatus")
+        bmsg2 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('배민 도착했어요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("배민 '도착완료' 칩 1탭 → 🎉 도착 알림",
+              bm2 == "arrived" and "땡초치킨" in bmsg2, [bm2, bmsg2])
+
+        # --- 20-5. 쿠팡이츠 — 1탭 배달 상태 (4단계) ---
+        v10.click('[data-act="shop-section"][data-id="eats"]')
+        v10.wait_for_timeout(600)
+        check("쿠팡이츠 카드에 4단계 상태 칩", v10.locator(".eats-store").first.locator(".eats-step").count() == 4,
+              v10.locator(".eats-store").first.locator(".eats-step").count())
+        v10.locator(".eats-store").first.locator('[data-act="eats-status"][data-status="delivering"]').click()
+        v10.wait_for_timeout(500)
+        e1 = v10.evaluate("() => FT.coupangEatsStore('seed_eats1').status")
+        emsg1 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 배달 중이에요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("쿠팡이츠 '배달중' 칩 1탭 → 🛵 배달 중 알림",
+              e1 == "delivering" and "한입버거" in emsg1, [e1, emsg1])
+        v10.locator(".eats-store").first.locator('[data-act="eats-status"][data-status="arrived"]').click()
+        v10.wait_for_timeout(500)
+        e2 = v10.evaluate("() => FT.coupangEatsStore('seed_eats1').status")
+        emsg2 = v10.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 도착했어요') >= 0);
+                 return l.length ? l[l.length - 1].text : ''; }""")
+        check("쿠팡이츠 '도착완료' 칩 1탭 → 🎉 도착 알림",
+              e2 == "arrived" and "한입버거" in emsg2, [e2, emsg2])
+        check("쇼핑·배달 화면 390px 가로 오버플로 0px", overflow(v10)["doc"] <= overflow(v10)["win"], overflow(v10))
+
+        # --- 20-6. 진행 중인 것이 없으면 배너는 조용히 숨김 ---
+        v10.click('.tab[data-tab="chats"]')
+        v10.wait_for_timeout(500)
+        v10.click('.chat-row[data-id="r_family"]')
+        v10.wait_for_selector(".chat.is-open", timeout=4000)
+        v10.wait_for_timeout(500)
+        keep_banner = v10.is_visible("#cart-banner")
+        check("상태를 바꾸기 전에는 배너가 그대로", keep_banner)
+        none_left = v10.evaluate("""() => {
+            FT.state.shoppingItems.forEach(i => { i.status = 'arrived'; });
+            FT.state.baeminOrders.forEach(o => { o.status = 'closed'; });
+            FT.state.coupangEats.forEach(o => { o.status = 'arrived'; });
+            return FT.shopNotice(); }""")
+        check("진행 중인 것이 없으면 shopNotice() = null", none_left is None, none_left)
+        v10.evaluate("""() => { FT.updateShoppingItem('seed_shop1', { note: '상태 확인' }); }""")
+        v10.wait_for_timeout(600)
+        check("진행 중인 것이 없어지면 채팅방 배너도 바로 사라짐", not v10.is_visible("#cart-banner"))
+        c20.close()
 
 
         browser.close()
