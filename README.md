@@ -149,7 +149,7 @@ family-talk/
 │   ├── app.js                 # 화면 렌더링·이벤트·사진 리사이즈·페이/공유/캘린더/장바구니/배민/쿠팡이츠│   ├── stickers.js            # 이모티콘 8종 SVG
 │   └── firebase-sync.js       # Firestore + 익명 Auth 실시간 어댑터
 ├── firebase-config.js         # MODE('demo'|'firebase') 와 Firebase 키
-├── data/courses.json          # 🧭 여행 가이드북 55개 코스 (원스톱 여행 가이드북과 같은 데이터)
+├── data/courses.json          # 🧭 여행 가이드북 60개 코스 (원스톱 여행 가이드북과 같은 데이터)
 ├── manifest.webmanifest       # PWA 설치 정보
 ├── sw.js                      # 오프라인 캐시 + 푸시 알림 서비스 워커 (family-talk-v21)
 ├── icons/                     # 앱 아이콘 (SVG·192·512·maskable)
