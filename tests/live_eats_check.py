@@ -116,8 +116,10 @@ def main():
         page.wait_for_timeout(500)
 
         page.wait_for_timeout(2200)   # 토스트가 사라진 뒤
-        card.scroll_into_view_if_needed()
-        page.wait_for_timeout(500)
+        page.evaluate("""() => { const v = document.querySelector('#view');
+              const e = document.querySelector('.eats-easy');
+              if (v && e) v.scrollTop += e.getBoundingClientRect().top - v.getBoundingClientRect().top - 6; }""")
+        page.wait_for_timeout(600)
         page.screenshot(path=os.path.join(SHOTS, "32-live-v159-coupang-eats-photo.png"))
         print("saved 32-live-v159-coupang-eats-photo.png", flush=True)
 
