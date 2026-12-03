@@ -1047,7 +1047,8 @@ window.FT = (function () {
   function restoreFamilyRoom() {
     const id = myId();
     if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
-    const existing = state.rooms.find(function (r) { return r.type === 'group'; });
+    const groups = state.rooms.filter(function (r) { return r && r.type === 'group'; });
+    const existing = groups.find(function (r) { return r.name === '우리 가족'; }) || groups[0];
     if (existing) {
       if (existing.memberIds.indexOf(id) < 0) {
         existing.memberIds.push(id);
@@ -1075,7 +1076,10 @@ window.FT = (function () {
   }
 
   function hasGroupRoom() {
-    return (state.rooms || []).some(function (r) { return r && r.type === 'group' && !roomHiddenForMe(r); });
+    const id = myId();
+    return (state.rooms || []).some(function (r) {
+      return r && r.type === 'group' && (!id || r.memberIds.indexOf(id) >= 0) && !roomHiddenForMe(r);
+    });
   }
 
   function markRead(roomId) {

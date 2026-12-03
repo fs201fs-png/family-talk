@@ -8,6 +8,7 @@
 · 실제 가족방(Firestore)을 쓰기 때문에 시작 전 스냅샷을 떠 두고, 새 방 검증이 끝나면 그 상태로 되돌립니다.
   (되돌린 뒤, 마지막 단계에서는 사라진 '우리 가족' 단톡방을 실제로 복구해 둡니다 — 이건 되돌리지 않습니다.)
 · 스크린샷: screenshots/33-live-v160-room-create.png · 36-live-v160-family-room-restored.png
+· FT_LIVE_LIGHT=1 로 실행하면 Firestore에 아무것도 쓰지 않고 화면·버전만 확인합니다(배포 직후 확인용).
 """
 import os
 import sys
@@ -72,6 +73,9 @@ def new_page(browser):
     return ctx, page
 
 
+LIGHT = os.environ.get("FT_LIVE_LIGHT") == "1"
+
+
 def main():
     cfg = lc.load_config()
     db = lc.Firestore(cfg)
@@ -79,6 +83,37 @@ def main():
     snap = lc.snapshot(db, cfg["code"])
     before_rooms = rooms_of(db, fid)
     print("시작 상태 · 방 %d개 · %s" % (len(before_rooms), [r.get("name") or r.get("type") for r in before_rooms]), flush=True)
+
+    if LIGHT:
+        # 쓰기 없이 화면·버전만 확인 (배포 직후 점검)
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ctx, page = new_page(browser)
+            page.goto(URL)
+            page.wait_for_selector("#login:not([hidden])", timeout=30000)
+            lc.login(page, cfg["code"], "동경", "아빠")
+            lc.wait_ready(page)
+            page.wait_for_timeout(1200)
+            check("라이브 앱 버전 1.6.0", page.evaluate("() => window.FT && FT.APP_VERSION") == "1.6.0")
+            page.click('.tab[data-tab="chats"]')
+            page.wait_for_timeout(700)
+            titles = page.evaluate("() => FT.visibleRooms().filter(r => r.memberIds.includes(FT.myId())).map(r => FT.roomTitle(r))")
+            check("채팅 목록에 '우리 가족' 단톡방", "우리 가족" in (titles or []), titles)
+            check("채팅 탭 '＋ 새 톡방' 버튼", page.locator('.new-room-btn').count() == 1)
+            check("단톡방이 있으니 복구 안내는 숨김", page.locator('.room-restore').count() == 0)
+            page.click('.new-room-btn')
+            page.wait_for_timeout(600)
+            check("새 톡방 시트 열림", page.is_visible('#new-room-sheet') and page.locator('.pick-row').count() >= 2)
+            check("새 톡방 화면에 현재 초대코드", (cfg["code"] or "") in page.inner_text('#new-room-body'),
+                  page.inner_text('#new-room-body')[:60].replace("\n", " | "))
+            check("콘솔 에러 0건", not CONSOLE_ERRORS, CONSOLE_ERRORS[:3])
+            check("페이지 에러 0건", not PAGE_ERRORS, PAGE_ERRORS[:3])
+            ctx.close()
+            browser.close()
+        passed = sum(1 for _, ok, _ in CHECKS if ok)
+        total = len(CHECKS)
+        print("\n라이브 가벼운 점검: %d/%d 통과" % (passed, total), flush=True)
+        return 0 if passed == total else 1
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -180,9 +215,12 @@ def main():
 
         has_group = page2.evaluate("() => FT.hasGroupRoom()")
         strip = page2.locator('.room-restore').count()
-        check("단톡방이 없으면 복구 안내가 보임", (not has_group) and strip == 1,
-              "hasGroup=%s strip=%d" % (has_group, strip))
-        if strip:
+        if has_group:
+            check("단톡방이 이미 있으면 복구 안내는 숨김", strip == 0, "strip=%d" % strip)
+        else:
+            check("단톡방이 없으면 복구 안내가 보임", strip == 1,
+                  "hasGroup=%s strip=%d" % (has_group, strip))
+        if not has_group and strip:
             page2.click('.room-restore')
             page2.wait_for_timeout(2200)
             fixed = wait_rooms(db, fid, lambda rs: any(r.get("type") == "group" and r.get("name") == "우리 가족" for r in rs))
