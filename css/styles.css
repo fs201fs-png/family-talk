@@ -2927,3 +2927,81 @@ button.file-card, button.share-row { font: inherit; text-align: left; cursor: po
 .tv-card__adjusted {
   padding: 4px 11px 0; font-size: 12.5px; font-weight: 800; color: #1B6B5E;
 }
+
+/* ---------- v1.6.0: 새 톡방 · 멤버 초대 · 방 복구 ---------- */
+.chats-tools { padding: 10px 14px 6px; }
+.new-room-btn {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: 100%; padding: 12px 16px; border-radius: 14px;
+  background: var(--yellow); color: var(--brown);
+  font-size: 16px; font-weight: 800; letter-spacing: -0.02em;
+  box-shadow: 0 2px 8px rgba(242, 217, 0, .35);
+}
+.new-room-btn:active { transform: translateY(1px); }
+.new-room-btn__plus { font-size: 17px; font-weight: 900; line-height: 1; }
+.room-restore {
+  display: flex; align-items: center; gap: 11px;
+  width: calc(100% - 28px); margin: 8px 14px 4px; padding: 12px 14px;
+  border-radius: 14px; background: #FFF8E1; border: 1px solid #F3E2A6;
+  text-align: left;
+}
+.room-restore__ico { font-size: 22px; }
+.room-restore__body { display: flex; flex-direction: column; gap: 2px; }
+.room-restore__body b { font-size: 15px; font-weight: 800; color: #6B4E12; }
+.room-restore__body span { font-size: 13px; color: #8A6D2A; }
+.room-empty {
+  margin: 18px 14px; padding: 30px 22px; border-radius: 18px;
+  background: #fff; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.room-empty b { font-size: 17px; font-weight: 800; }
+.room-empty p { font-size: 14.5px; line-height: 1.6; color: var(--sub); }
+.room-empty .btn { margin-top: 6px; }
+
+/* 멤버 고르기 (새 톡방) */
+.pick-list { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.pick-row {
+  display: flex; align-items: center; gap: 11px; width: 100%;
+  padding: 9px 10px; border-radius: 12px; background: #fff;
+  border: 1px solid #DCE1E7; text-align: left;
+}
+.pick-row.is-on { border-color: #E9C93A; background: #FFFDF0; }
+.pick-check {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px;
+  border: 1.5px solid #C8CDD6; background: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 900; color: var(--brown);
+}
+.pick-row.is-on .pick-check { background: var(--yellow); border-color: #E5C500; }
+.pick-row__body { display: flex; flex-direction: column; gap: 1px; }
+.pick-row__body b { font-size: 15.5px; font-weight: 700; }
+.pick-row__body span { font-size: 12.5px; color: var(--sub); }
+.room-pick__hint { margin: 10px 2px 12px; font-size: 13.5px; color: #7A6533; }
+.new-room-go { display: block; width: 100%; }
+.new-room-invite {
+  margin-top: 16px; padding: 12px 14px; border-radius: 14px;
+  background: #F6F7F9; font-size: 13.5px; color: #4C5561;
+}
+.new-room-invite b { font-size: 14px; }
+.new-room-invite p { margin: 4px 0 8px; line-height: 1.5; }
+.new-room-invite__acts { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* 방 안에서 멤버 초대 */
+.info-invites { display: flex; flex-direction: column; gap: 4px; }
+.info-invite-row { display: flex; align-items: center; gap: 10px; padding: 7px 2px; }
+.info-invite-row__who { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.info-invite-row__who b { font-size: 15px; font-weight: 700; }
+.info-invite-row__who span { font-size: 12.5px; color: var(--sub); }
+.info-member__me {
+  margin-left: auto; font-size: 12px; font-style: normal; font-weight: 800;
+  color: #6B5B00; background: #FDF3C4; padding: 2px 7px; border-radius: 999px;
+}
+.info-code {
+  margin-top: 12px; padding: 11px 12px; border-radius: 12px;
+  background: #FAFAFB; border: 1px solid #DCE1E7;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.info-code__label { font-size: 12.5px; color: var(--sub); font-weight: 600; }
+.info-code__value { display: flex; align-items: center; gap: 8px; }
+.info-code__value b { font-size: 18px; letter-spacing: .06em; }
+.info-code__acts { display: flex; gap: 6px; margin-left: auto; }

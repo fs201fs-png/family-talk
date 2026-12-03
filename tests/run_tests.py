@@ -1263,8 +1263,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v20)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v20", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v21)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v21", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1584,14 +1584,14 @@ def run():
         sw_src = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
         store_src = open(os.path.join(ROOT, "js", "store.js"), encoding="utf-8").read()
         app_src = open(os.path.join(ROOT, "js", "app.js"), encoding="utf-8").read()
-        check("sw.js 캐시 family-talk-v20", "const CACHE = 'family-talk-v20'" in sw_src)
+        check("sw.js 캐시 family-talk-v21", "const CACHE = 'family-talk-v21'" in sw_src)
         check("sw.js 공유 쿼리 이동 요청 통과", "share_text" in sw_src)
         check("sw.js 알림 silent:false", "silent: false" in sw_src)
         check("sw.js 알림 vibrate", "vibrate: [250, 100, 250]" in sw_src)
         check("sw.js 알림 renotify:true", "renotify: true" in sw_src)
         check("sw.js 숫자 배지·메시지 처리",
               all(k in sw_src for k in ("setAppBadge", "clearAppBadge", "ft-sync-badge", "ft-clear-badge")))
-        check("앱 버전 1.5.9", "APP_VERSION = '1.5.9'" in store_src)
+        check("앱 버전 1.6.0", "APP_VERSION = '1.6.0'" in store_src)
         check("방장 판별·배지 UI", "function isAdmin(" in store_src and "role-badge--admin" in app_src)
 
         def badge_ctx(standalone=False):
@@ -1971,7 +1971,7 @@ def run():
         sp5.click('#settings-body [data-act="open-guide"]')
         sp5.wait_for_timeout(600)
         check("사용 설명서 열림", sp5.is_visible("#guide-sheet"))
-        check("사용 설명서 상단 버전 v1.5.9", "가족톡 v1.5.9" in sp5.inner_text(".guide-head"),
+        check("사용 설명서 상단 버전 v1.6.0", "가족톡 v1.6.0" in sp5.inner_text(".guide-head"),
               sp5.inner_text(".guide-head").replace("\n", " / "))
         check("안드로이드·아이폰 탭 2개", sp5.eval_on_selector_all(".guide-tab", "els => els.length") == 2,
               sp5.eval_on_selector_all(".guide-tab", "els => els.map(e => e.innerText.trim())"))
@@ -1982,7 +1982,7 @@ def run():
               all(k in and_text for k in ("크롬", "홈 화면에 추가", "공유 목록", "숫자")), and_text[:80])
         check("안내에 알림 켜기·테스트 알림·앱 내 알림 소리·방장",
               all(k in and_text for k in ("테스트 알림", "앱 내 알림 소리", "미리듣기", "방장", "초대코드")))
-        check("안드로이드 단계 17개(여행·배민·쿠팡이츠·수정·삭제 포함)", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 17,
+        check("안드로이드 단계 18개(새 톡방·여행·배민·쿠팡이츠 포함)", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 18,
               sp5.eval_on_selector_all(".guide-step b", "els => els.map(e => e.innerText)"))
         guide_overflow = overflow(sp5)
         check("사용 설명서 가로 오버플로 0px(390px)",
@@ -1997,7 +1997,7 @@ def run():
               "사파리" in iphone_text)
         check("아이폰 안내 — 홈 화면 추가·복사한 내용 채우기",
               all(k in iphone_text for k in ("홈 화면에 추가", "📋 복사한 내용 채우기", "붙여넣기")), iphone_text[:80])
-        check("아이폰 단계 17개", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 17)
+        check("아이폰 단계 18개", sp5.eval_on_selector_all(".guide-step", "els => els.length") == 18)
         sp5.screenshot(path=os.path.join(SHOTS, "22-guide-iphone.png"))
         sp5.click('#guide-sheet [data-close-sheet]')
         sp5.wait_for_timeout(300)
@@ -2350,7 +2350,7 @@ def run():
         vp.wait_for_timeout(600)
         head = vp.inner_text(".guide-head")
         guide_txt = vp.inner_text(".guide-steps")
-        check("설명서 버전 v1.5.9", "가족톡 v1.5.9" in head, head.replace("\n", " / "))
+        check("설명서 버전 v1.6.0", "가족톡 v1.6.0" in head, head.replace("\n", " / "))
         check("설명서(안드로이드)에 여행 조건·배민 복사·쿠팡 바로 열기",
               "인원" in guide_txt and "기간" in guide_txt and "이동" in guide_txt and
               "담은 메뉴 전체 복사" in guide_txt and "쿠팡 바로 열기" in guide_txt and "가격 미정" in guide_txt)
@@ -2747,12 +2747,13 @@ def run():
         v7.locator("#guide-sheet [data-close-sheet]").click()
         v7.wait_for_timeout(400)
 
-        # --- 17-9. 마지막 방 보호 ---
+        # --- 17-9. 방이 0개여도 '+ 새 톡방'으로 다시 만들 수 있다 (v1.6.0) ---
         guard = v7.evaluate("""() => { const rooms = FT.state.rooms.slice();
-             let last = null; rooms.forEach(r => { last = FT.deleteRoom(r.id); });
-             return {left: FT.state.rooms.length, error: last && last.error}; }""")
-        check("마지막 남은 방은 지울 수 없음",
-              guard["left"] == 1 and guard["error"] == "마지막 남은 대화방은 지울 수 없어요.", guard)
+             rooms.forEach(r => { FT.deleteRoom(r.id); });
+             return {left: FT.state.rooms.length, canCreate: typeof FT.createRoom === 'function'};
+        }""")
+        check("마지막 방까지 지워도 0개 허용 · 새 톡방 준비",
+              guard["left"] == 0 and guard["canCreate"], guard)
         c17.close()
 
         # =====================================================
@@ -3080,6 +3081,212 @@ def run():
         check("업데이트 뒤에도 가족방 화면 정상", v8.is_visible(".tabbar") or v8.is_visible("#main"),
               v8.inner_text(".appbar__title") if v8.locator(".appbar__title").count() else "")
         c18.close()
+
+        # =====================================================
+        # 19. v1.6.0 — 카톡처럼 새 톡방 만들기 · 멤버 초대 · 방 나가기/삭제
+        # =====================================================
+        c19 = browser.new_context(viewport=MOBILE, device_scale_factor=2,
+                                  locale="ko-KR", timezone_id="Asia/Seoul")
+        c19.grant_permissions(["clipboard-read", "clipboard-write"])
+        c19.add_init_script(DEMO_INIT)
+        c19.add_init_script("try{localStorage.setItem('ft_autoreply','0')}catch(e){}")
+        v9 = c19.new_page()
+        v9.on("console", lambda m: CONSOLE_ERRORS.append(m.text)
+              if m.type == "error" and "incognito mode" not in m.text else None)
+        v9.on("pageerror", lambda e: PAGE_ERRORS.append(str(e)))
+        v9.goto(base)
+        v9.wait_for_selector("#login:not([hidden])", timeout=6000)
+        login(v9, "1234", "동경", "아빠")
+        v9.wait_for_timeout(700)
+
+        # --- 19-1. 채팅 탭 상단 '+ 새 톡방' ---
+        v9.click('.tab[data-tab="chats"]')
+        v9.wait_for_timeout(450)
+        check("채팅 탭 상단 '＋ 새 톡방' 버튼",
+              v9.locator('.new-room-btn').count() == 1 and "새 톡방" in v9.inner_text('.new-room-btn'))
+        check("기본 단톡방이 있으면 복구 안내는 숨김", v9.locator('.room-restore').count() == 0)
+
+        # --- 19-2. 새 톡방 만들기 — 두 명 고르면 단톡방 ---
+        v9.click('.new-room-btn')
+        v9.wait_for_timeout(500)
+        check("새 톡방 시트 — 가족 고르기 목록",
+              v9.is_visible('#new-room-sheet') and v9.locator('.pick-row').count() == 3,
+              v9.locator('.pick-row').count())
+        v9.locator('.pick-row').nth(0).click()
+        v9.wait_for_timeout(250)
+        check("한 명 고르면 1:1 안내", "1:1" in v9.inner_text('.room-pick__hint'),
+              v9.inner_text('.room-pick__hint'))
+        v9.locator('.pick-row').nth(1).click()
+        v9.wait_for_timeout(250)
+        check("두 명 고르면 단톡방 안내", "단톡방" in v9.inner_text('.room-pick__hint'),
+              v9.inner_text('.room-pick__hint'))
+        v9.fill('#new-room-name', '주말 나들이')
+        v9.screenshot(path=os.path.join(SHOTS, "34-v160-new-room.png"))
+        v9.click('[data-act="create-room"]')
+        v9.wait_for_timeout(800)
+        made = v9.evaluate("""() => { const r = FT.state.rooms.filter(x => x.name === '주말 나들이')[0];
+             return r && {type: r.type, members: r.memberIds.length, title: FT.roomTitle(r)}; }""")
+        check("새 단톡방 생성 — 이름·3명",
+              bool(made) and made["type"] == "group" and made["members"] == 3, made)
+        check("방을 만들면 바로 열림",
+              v9.is_visible('#chat') and v9.inner_text('#chat-title') == "주말 나들이")
+        check("방이 생기면 채팅 목록에도 추가",
+              "주말 나들이" in v9.evaluate("() => FT.visibleRooms().map(r => FT.roomTitle(r)).join('|')"))
+
+        # --- 19-3. 방 안에서 멤버 초대(추가) ---
+        v9.click('#chat-menu')
+        v9.wait_for_timeout(500)
+        check("방 정보에 '멤버 초대(추가)'",
+              "멤버 초대" in v9.inner_text('#info-body') and
+              v9.locator('#info-body [data-act="invite-member"]').count() == 1)
+        v9.screenshot(path=os.path.join(SHOTS, "35-v160-room-invite.png"))
+        v9.locator('#info-body [data-act="invite-member"]').first.click()
+        v9.wait_for_timeout(700)
+        inv = v9.evaluate("""() => { const r = FT.state.rooms.filter(x => x.name === '주말 나들이')[0];
+             return {members: r ? r.memberIds.length : 0, title: FT.roomTitle(r || {})};
+        }""")
+        check("방 안 '+ 초대'로 멤버 추가", inv["members"] == 4, inv)
+        check("초대 뒤 남은 가족이 없으면 안내",
+              v9.locator('#info-body [data-act="invite-member"]').count() == 0 and
+              "모두 참여 중" in v9.inner_text('#info-body'))
+        v9.locator('#info-sheet [data-close-sheet]').click()
+        v9.wait_for_timeout(400)
+        v9.click('#chat-back')
+        v9.wait_for_timeout(400)
+
+        # --- 19-4. 1:1 방 · 1:1에 사람을 더하면 단톡방 ---
+        direct = v9.evaluate("""() => {
+            const me = FT.myId();
+            const others = FT.state.members.filter(m => m.id !== me);
+            const first = FT.createRoom({ memberIds: [others[0].id] });
+            const type1 = first.room.type;
+            const res = FT.addRoomMembers(first.room.id, [others[1].id]);
+            return { type1: type1, type2: res.room.type, became: res.becameGroup, members: res.room.memberIds.length };
+        }""")
+        check("한 명만 고르면 1:1 방", direct["type1"] == "direct", direct)
+        check("1:1 방에 사람을 더하면 단톡방",
+              direct["type2"] == "group" and direct["became"] is True and direct["members"] == 3, direct)
+        dupe = v9.evaluate("""() => {
+            const me = FT.myId();
+            const others = FT.state.members.filter(m => m.id !== me);
+            const a = FT.createRoom({ memberIds: [others[0].id, others[1].id] });
+            const b = FT.createRoom({ memberIds: [others[0].id, others[1].id] });
+            return { same: a.room.id === b.room.id, existing: b.existing };
+        }""")
+        check("같은 가족끼리 방은 새로 만들지 않고 기존 방", dupe["same"] and dupe["existing"], dupe)
+
+        # --- 19-5. 방 나가기 — 단톡방은 멤버에서, 1:1은 내 목록에서만 ---
+        left_group = v9.evaluate("""() => {
+            const me = FT.myId();
+            const r = FT.state.rooms.filter(x => x.type === 'group' && x.name === '주말 나들이')[0];
+            const res = FT.leaveRoom(r.id);
+            const now = FT.getRoom(r.id);
+            return { ok: res.ok, inRoom: now.memberIds.includes(me), members: now.memberIds.length };
+        }""")
+        check("단톡방 나가기 — 멤버에서 빠짐(다른 가족은 유지)",
+              left_group["ok"] and not left_group["inRoom"] and left_group["members"] == 3, left_group)
+        left_direct = v9.evaluate("""() => {
+            const me = FT.myId();
+            const other = FT.state.members.filter(m => m.id !== me)[0];
+            const room = FT.createRoom({ memberIds: [other.id] }).room;
+            const res = FT.leaveRoom(room.id);
+            return { ok: res.ok, still: !!FT.getRoom(room.id),
+                     hidden: FT.roomHiddenForMe(FT.getRoom(room.id)),
+                     inList: FT.visibleRooms().some(r => r.id === room.id) };
+        }""")
+        check("1:1 방 나가기 — 방은 남고 내 목록에서만 빠짐",
+              left_direct["ok"] and left_direct["still"] and left_direct["hidden"] and
+              not left_direct["inList"], left_direct)
+        reopen = v9.evaluate("""() => {
+            const me = FT.myId();
+            const other = FT.state.members.filter(m => m.id !== me)[0];
+            const r = FT.getDirectRoom(other.id);
+            return { hidden: FT.roomHiddenForMe(r), direct: FT.state.rooms.filter(x => x.type === 'direct' &&
+                     x.memberIds.length === 2 && x.memberIds.includes(other.id)).length };
+        }""")
+        check("가족 탭에서 1:1을 다시 열면 목록에 복귀",
+              reopen["hidden"] is False and reopen["direct"] == 1, reopen)
+
+        # --- 19-6. '우리 가족' 단톡방 복구 ---
+        v9.click('.tab[data-tab="chats"]')
+        v9.wait_for_timeout(400)
+        v9.evaluate("""() => { FT.state.rooms.slice().filter(r => r.type === 'group').forEach(r => FT.deleteRoom(r.id)); }""")
+        v9.wait_for_timeout(600)
+        check("단톡방이 없어지면 복구 안내가 보임",
+              v9.locator('.room-restore').count() == 1 and "단톡방이 없어요" in v9.inner_text('.room-restore'))
+        v9.click('.room-restore')
+        v9.wait_for_timeout(800)
+        restored = v9.evaluate("""() => { const r = FT.state.rooms.find(x => x.type === 'group');
+             return r && {name: r.name, members: r.memberIds.length, all: FT.state.members.length, has: FT.hasGroupRoom()};
+        }""")
+        check("'우리 가족' 단톡방 복구 — 가족 전원 참여",
+              bool(restored) and restored["name"] == "우리 가족" and
+              restored["members"] == restored["all"] and restored["has"], restored)
+        check("복구한 단톡방이 바로 열림", v9.inner_text('#chat-title') == "우리 가족")
+        v9.click('#chat-back')
+        v9.wait_for_timeout(400)
+
+        # --- 19-7. 방 0개 → '+ 새 톡방'으로 다시 만들기 ---
+        zero = v9.evaluate("""() => { FT.state.rooms.slice().forEach(r => FT.deleteRoom(r.id));
+             return FT.state.rooms.length; }""")
+        v9.wait_for_timeout(700)
+        check("방을 모두 지워 0개까지 허용", zero == 0, zero)
+        check("방이 없으면 '새 톡방 만들기' 안내",
+              v9.is_visible('.room-empty') and "새 톡방" in v9.inner_text('.room-empty'))
+        check("방이 0개여도 상단 '＋ 새 톡방' 유지", v9.locator('.new-room-btn').count() == 1)
+        v9.click('.new-room-btn')
+        v9.wait_for_timeout(400)
+        v9.locator('.pick-row').nth(0).click()
+        v9.wait_for_timeout(250)
+        v9.click('[data-act="create-room"]')
+        v9.wait_for_timeout(700)
+        check("0개에서 새 톡방을 다시 만들 수 있음",
+              v9.evaluate("() => FT.state.rooms.length") == 1 and v9.is_visible('#chat'))
+
+        # --- 19-8. 방 삭제 안전장치 — 두 번 확인 ---
+        v9.click('#chat-menu')
+        v9.wait_for_timeout(500)
+        check("'방 나가기'와 '채팅방 삭제'가 따로 있음",
+              v9.locator('#info-body [data-act="leave-room"]').count() == 1 and
+              v9.locator('#info-body [data-act="delete-room"]').count() == 1)
+        n_before = v9.evaluate("() => FT.state.rooms.length")
+        v9.click('#info-body [data-act="delete-room"]')
+        v9.wait_for_timeout(350)
+        armed_txt = v9.inner_text('#info-body [data-act="delete-room"]')
+        n_one = v9.evaluate("() => FT.state.rooms.length")
+        check("방 삭제는 한 번 누르면 확인만", n_one == n_before and "정말" in armed_txt, armed_txt)
+        v9.click('#info-body [data-act="delete-room"]')
+        v9.wait_for_timeout(700)
+        n_two = v9.evaluate("() => FT.state.rooms.length")
+        check("두 번 눌러야 방이 지워짐", n_two == n_before - 1, "%d → %d" % (n_before, n_two))
+
+        # --- 19-9. 새 톡방 화면에서 초대코드 복사 · 새 가족 입장 ---
+        v9.wait_for_timeout(500)
+        if v9.locator('.new-room-btn').count() == 0:
+            v9.click('.tab[data-tab="chats"]')
+            v9.wait_for_timeout(400)
+        v9.click('.new-room-btn')
+        v9.wait_for_timeout(400)
+        code_now = v9.evaluate("() => FT.state.inviteCode")
+        v9.click('#new-room-body [data-act="copy-code"]')
+        v9.wait_for_timeout(400)
+        clip = v9.evaluate("() => navigator.clipboard.readText()")
+        check("새 톡방 화면에서 초대코드 복사", clip == code_now, "%s vs %s" % (clip, code_now))
+        check("초대코드·초대 링크 공유 버튼",
+              v9.locator('#new-room-body [data-act="share-invite"]').count() == 1)
+        v9.locator('#new-room-sheet [data-close-sheet]').click()
+        v9.wait_for_timeout(300)
+        join = v9.evaluate("""() => {
+            if (!FT.hasGroupRoom()) FT.restoreFamilyRoom();
+            const before = FT.state.members.length;
+            const res = FT.joinFamily(FT.state.inviteCode, '새가족', '삼촌');
+            const g = FT.state.rooms.find(r => r.type === 'group');
+            return { ok: res.ok, added: FT.state.members.length - before,
+                     inGroup: !!(g && res.member && g.memberIds.includes(res.member.id)) };
+        }""")
+        check("초대코드로 새 가족이 들어오면 단톡방에 바로 참여",
+              join["ok"] and join["added"] == 1 and join["inGroup"], join)
+        c19.close()
 
 
         browser.close()

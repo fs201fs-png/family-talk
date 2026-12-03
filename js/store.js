@@ -13,7 +13,7 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.5.9';
+  const APP_VERSION = '1.6.0';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -660,8 +660,10 @@ window.FT = (function () {
       created = true;
     }
 
-    const group = state.rooms.find(function (r) { return r.type === 'group'; });
-    if (group && !group.memberIds.includes(member.id)) group.memberIds.push(member.id);
+    // 새로 들어온 가족은 기본 단톡방('우리 가족')부터 바로 참여한다
+    const groups = state.rooms.filter(function (r) { return r.type === 'group'; });
+    const main = groups.find(function (r) { return r.name === '우리 가족'; }) || groups[0];
+    if (main && !main.memberIds.includes(member.id)) main.memberIds.push(member.id);
 
     // 새로 만든 멤버는 지나간 대화를 이미 읽은 상태로 시작
     if (created) {
@@ -843,6 +845,13 @@ window.FT = (function () {
     return !!(state.settings && state.settings.autoReply);
   }
 
+  /* 1:1 방 id — 같은 두 사람의 방이 이미 다른 종류(단톡방으로 바뀐 방 등)로 있으면 겹치지 않게 덧붙인다 */
+  function nextDirectRoomId(a, b) {
+    const base = 'r_' + [a, b].sort().join('_');
+    if (!state.rooms.some(function (r) { return r.id === base; })) return base;
+    return base + '_' + uid('d');
+  }
+
   function getDirectRoom(otherId) {
     const id = myId();
     if (!id || !otherId || id === otherId) return null;
@@ -850,9 +859,18 @@ window.FT = (function () {
       return r.type === 'direct' && r.memberIds.length === 2 &&
         r.memberIds.includes(id) && r.memberIds.includes(otherId);
     });
-    if (found) return found;
+    if (found) {
+      // 나갔던 1:1 방을 다시 열면 내 목록에 되살린다
+      if (Array.isArray(found.hiddenFor) && found.hiddenFor.indexOf(id) >= 0) {
+        found.hiddenFor = found.hiddenFor.filter(function (mid) { return mid !== id; });
+        persist();
+        emit({});
+        if (remote) remote.saveMeta(metaOf()).catch(function () {});
+      }
+      return found;
+    }
     const room = {
-      id: 'r_' + [id, otherId].sort().join('_'),
+      id: nextDirectRoomId(id, otherId),
       type: 'direct',
       name: '',
       memberIds: [id, otherId],
@@ -863,6 +881,201 @@ window.FT = (function () {
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return room;
+  }
+
+  /* ---------------- 카톡처럼 방 만들기 · 초대 · 나가기 ---------------- */
+  function roomHiddenForMe(room) {
+    const id = myId();
+    if (!room || !id) return false;
+    return Array.isArray(room.hiddenFor) && room.hiddenFor.indexOf(id) >= 0;
+  }
+  function visibleRooms() {
+    return (state.rooms || []).filter(function (r) { return r && !roomHiddenForMe(r); });
+  }
+  /* 고른 가족 이름으로 방 제목을 자동으로 — '서영, 서윤 외 1명' */
+  function autoGroupName(memberIds) {
+    const id = myId();
+    const names = (memberIds || []).filter(function (mid) { return mid !== id; })
+      .map(function (mid) {
+        const m = state.members.find(function (x) { return x.id === mid; });
+        return m ? m.name : '';
+      }).filter(Boolean);
+    if (!names.length) return '우리 가족';
+    if (names.length <= 3) return names.join(', ');
+    return names.slice(0, 3).join(', ') + ' 외 ' + (names.length - 3) + '명';
+  }
+  function saveRoomChange() {
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+  }
+
+  /* 새 톡방 만들기 — 한 명만 고르면 1:1, 두 명 이상이면 단톡방.
+     같은 사람들끼리 이미 있는 방은 새로 만들지 않고 그 방을 연다(중복 방지). */
+  function createRoom(opts) {
+    const p = opts || {};
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const picked = [];
+    (p.memberIds || []).forEach(function (mid) {
+      if (!mid || mid === id) return;
+      if (!state.members.some(function (m) { return m.id === mid; })) return;
+      if (picked.indexOf(mid) < 0) picked.push(mid);
+    });
+    if (!picked.length) return { ok: false, error: '함께할 가족을 한 명 이상 골라 주세요.' };
+
+    if (picked.length === 1 && p.type !== 'group') {
+      const had = state.rooms.some(function (r) {
+        return r.type === 'direct' && r.memberIds.length === 2 &&
+          r.memberIds.indexOf(id) >= 0 && r.memberIds.indexOf(picked[0]) >= 0;
+      });
+      const direct = getDirectRoom(picked[0]);
+      return { ok: true, room: direct, existing: had, type: 'direct' };
+    }
+
+    const ids = [id].concat(picked);
+    const same = state.rooms.find(function (r) {
+      if (r.type !== 'group' || r.memberIds.length !== ids.length) return false;
+      return ids.every(function (mid) { return r.memberIds.indexOf(mid) >= 0; });
+    });
+    if (same) {
+      if (roomHiddenForMe(same)) {
+        same.hiddenFor = (same.hiddenFor || []).filter(function (mid) { return mid !== id; });
+        saveRoomChange();
+      }
+      return { ok: true, room: same, existing: true, type: 'group' };
+    }
+
+    const name = cleanField(p.name, 20) || autoGroupName(ids);
+    const room = {
+      id: uid('r'),
+      type: 'group',
+      name: name,
+      memberIds: ids,
+      createdAt: Date.now(),
+      createdBy: id
+    };
+    state.rooms.push(room);
+    saveRoomChange();
+    return { ok: true, room: room, existing: false, type: 'group' };
+  }
+
+  /* 기존 방에 가족 더하기 — 1:1 방에 사람을 더하면 단톡방이 된다 */
+  function addRoomMembers(roomId, memberIds) {
+    const id = myId();
+    const room = getRoom(roomId);
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+    if (room.memberIds.indexOf(id) < 0) return { ok: false, error: '이 방에 있는 가족만 초대할 수 있어요.' };
+
+    const added = [];
+    (memberIds || []).forEach(function (mid) {
+      if (!mid || room.memberIds.indexOf(mid) >= 0) return;
+      if (!state.members.some(function (m) { return m.id === mid; })) return;
+      room.memberIds.push(mid);
+      if (Array.isArray(room.hiddenFor)) {
+        room.hiddenFor = room.hiddenFor.filter(function (x) { return x !== mid; });
+      }
+      added.push(mid);
+    });
+    if (!added.length) return { ok: false, error: '초대할 가족을 골라 주세요.' };
+
+    let becameGroup = false;
+    if (room.type === 'direct' && room.memberIds.length > 2) {
+      room.type = 'group';
+      room.customName = false;
+      room.name = autoGroupName(room.memberIds.slice());
+      becameGroup = true;
+    }
+
+    // 새로 들어온 가족은 지난 대화를 읽은 상태로 시작 (미읽음이 몰리지 않게)
+    added.forEach(function (mid) {
+      state.messages.forEach(function (m) {
+        if (m.roomId === roomId && m.senderId !== mid && !(m.readBy || []).includes(mid)) {
+          (m.readBy = m.readBy || []).push(mid);
+        }
+      });
+    });
+    saveRoomChange();
+    return { ok: true, room: room, added: added, becameGroup: becameGroup };
+  }
+
+  /* 방 나가기 — 단톡방은 멤버에서 빠지고, 1:1 방은 내 목록에서만 사라진다(상대 기록 유지) */
+  function leaveRoom(roomId) {
+    const id = myId();
+    const room = getRoom(roomId);
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+    if (room.memberIds.indexOf(id) < 0) return { ok: false, error: '이미 나간 방이에요.' };
+
+    if (room.type === 'direct') {
+      room.hiddenFor = room.hiddenFor || [];
+      if (room.hiddenFor.indexOf(id) < 0) room.hiddenFor.push(id);
+      // 양쪽 모두 나가면 방 자체를 정리한다
+      const left = room.memberIds.filter(function (mid) { return room.hiddenFor.indexOf(mid) < 0; });
+      if (!left.length) return dropRoom(roomId);
+      saveRoomChange();
+      return { ok: true, room: room, left: true };
+    }
+
+    room.memberIds = room.memberIds.filter(function (mid) { return mid !== id; });
+    if (!room.memberIds.length) {
+      // 나 혼자 남은 방이었다면 정리한다
+      return dropRoom(roomId);
+    }
+    saveRoomChange();
+    return { ok: true, room: room, left: true };
+  }
+
+  /* 방을 목록에서 빼고 그 방의 메시지는 '삭제된 메시지'로 바꾼다 (삭제·마지막 나가기 공용) */
+  function dropRoom(roomId) {
+    const room = getRoom(roomId);
+    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+    messagesOf(roomId).forEach(function (m) { if (!m.deleted) deleteMessage(m.id); });
+    const i = state.rooms.findIndex(function (r) { return r.id === roomId; });
+    if (i >= 0) state.rooms.splice(i, 1);
+    Object.keys(state.pins).forEach(function (rid) { if (rid === roomId) delete state.pins[rid]; });
+    if (state.pinnedRoomId === roomId) delete state.pinnedRoomId;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, room: room, removed: true };
+  }
+
+  /* 우리 가족 기본 단톡방 복구 — 없으면 지금 가족 전원이 들어간 방을 새로 만든다.
+     지난 대화(삭제된 메시지)는 그대로 두고 건드리지 않는다. */
+  function restoreFamilyRoom() {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const existing = state.rooms.find(function (r) { return r.type === 'group'; });
+    if (existing) {
+      if (existing.memberIds.indexOf(id) < 0) {
+        existing.memberIds.push(id);
+        saveRoomChange();
+      }
+      if (roomHiddenForMe(existing)) {
+        existing.hiddenFor = (existing.hiddenFor || []).filter(function (mid) { return mid !== id; });
+        saveRoomChange();
+      }
+      return { ok: true, room: existing, existing: true };
+    }
+    const ids = state.members.map(function (m) { return m.id; });
+    if (ids.indexOf(id) < 0) ids.push(id);
+    const room = {
+      id: uid('r'),
+      type: 'group',
+      name: '우리 가족',
+      memberIds: ids,
+      createdAt: Date.now(),
+      createdBy: id
+    };
+    state.rooms.push(room);
+    saveRoomChange();
+    return { ok: true, room: room, existing: false };
+  }
+
+  function hasGroupRoom() {
+    return (state.rooms || []).some(function (r) { return r && r.type === 'group' && !roomHiddenForMe(r); });
   }
 
   function markRead(roomId) {
@@ -993,21 +1206,11 @@ window.FT = (function () {
     return { ok: true, room: room };
   }
 
-  /* 채팅방 삭제 — 방 목록에서 빼고 그 방의 메시지는 '삭제된 메시지'로 바꾼다.
-     마지막 남은 방은 지울 수 없다(들어갈 곳이 사라지지 않게). */
+  /* 채팅방 삭제 — 모든 가족의 목록에서 빼고 그 방의 메시지는 '삭제된 메시지'로 바꾼다.
+     v1.6.0: 방이 하나도 남지 않아도 '+ 새 톡방'으로 언제든 새로 만들 수 있어 마지막 방도 지울 수 있다.
+     (실수 방지는 화면에서 두 번 확인으로 막는다 — '방 나가기'와 따로 둔다) */
   function deleteRoom(roomId) {
-    const room = getRoom(roomId);
-    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
-    if ((state.rooms || []).length <= 1) return { ok: false, error: '마지막 남은 대화방은 지울 수 없어요.' };
-    messagesOf(roomId).forEach(function (m) { if (!m.deleted) deleteMessage(m.id); });
-    const i = state.rooms.findIndex(function (r) { return r.id === roomId; });
-    if (i >= 0) state.rooms.splice(i, 1);
-    Object.keys(state.pins).forEach(function (rid) { if (rid === roomId) delete state.pins[rid]; });
-    if (state.pinnedRoomId === roomId) delete state.pinnedRoomId;
-    persist();
-    emit({});
-    if (remote) remote.saveMeta(metaOf()).catch(function () {});
-    return { ok: true, room: room };
+    return dropRoom(roomId);
   }
 
   /* =========================================================
@@ -2970,6 +3173,15 @@ window.FT = (function () {
     setAutoReply: setAutoReply,
     autoReplyOn: autoReplyOn,
     getDirectRoom: getDirectRoom,
+    // 카톡처럼 방 만들기 · 초대 · 나가기
+    createRoom: createRoom,
+    addRoomMembers: addRoomMembers,
+    leaveRoom: leaveRoom,
+    restoreFamilyRoom: restoreFamilyRoom,
+    hasGroupRoom: hasGroupRoom,
+    visibleRooms: visibleRooms,
+    roomHiddenForMe: roomHiddenForMe,
+    autoGroupName: autoGroupName,
     markRead: markRead,
     sendMessage: sendMessage,
     deleteMessage: deleteMessage,

@@ -369,7 +369,7 @@
 
   /* 그 밖의 공유 → '어느 방으로 보낼까요?' 창 */
   function shareRooms() {
-    const rooms = (FT.state.rooms || []).slice();
+    const rooms = FT.visibleRooms().filter(function (r) { return r.memberIds.indexOf(FT.myId()) >= 0; });
     return rooms.sort(function (a, b) {
       const ga = a.type === 'group' ? 0 : 1;
       const gb = b.type === 'group' ? 0 : 1;
@@ -583,9 +583,17 @@
       '말풍선을 눌러 여러 개를 고르고 <b>삭제</b> → <b>N개 삭제</b>를 한 번 더 누르면 한 번에 지워져요.',
       '내가 보낸 글은 길게 눌러 <b>✏️ 메시지 수정</b>으로 고칠 수 있고, 고치면 <b>(수정됨)</b> 표시가 붙어요.'
     ]],
+    ['새 톡방 만들기 · 가족 초대', [
+      '채팅 탭 맨 위 <b>＋ 새 톡방</b>을 눌러요. 함께할 가족을 고르고 방 이름을 적으면 만들어져요.',
+      '한 명만 고르면 <b>1:1 대화방</b>, 두 명 이상 고르면 <b>단톡방</b>이에요. 이름을 비우면 고른 가족 이름으로 자동으로 지어 드려요.',
+      '방 안 <b>⋮ → 👥 멤버 초대(추가)</b> 에서 + 초대를 누르면 그 가족이 바로 방에 들어와요.',
+      '아직 가족톡에 없는 가족은 초대코드나 <b>초대 링크 공유</b>로 들여보내면 들어오자마자 단톡방에 참여해요.'
+    ]],
     ['채팅방 이름 바꾸기 · 방 지우기', [
       '채팅방 오른쪽 위 <b>⋮</b> → <b>방 이름 바꾸기</b>에 새 이름을 넣고 <b>저장</b>을 눌러요.',
-      '같은 화면 아래 <b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 마지막 남은 방은 지울 수 없어요.'
+      '<b>🚪 방 나가기</b>는 내 목록에서만 빠지고 다른 가족 대화는 그대로 남아요. (단톡방은 멤버에서 빠져요)',
+      '<b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 모든 가족의 목록에서 사라지고 대화도 지워져요.',
+      '방이 하나도 없어도 <b>＋ 새 톡방</b>으로 언제든 새로 만들 수 있고, <b>🏠 우리 가족 단톡방 복구</b>도 쓸 수 있어요.'
     ]],
     ['페이·캘린더·앨범도 고치고 지우기', [
       '<b>페이</b> 거래 내역의 <b>✏️</b>로 금액·메모를 고치고 <b>🗑</b>로 지워요. 미션도 진행 중이면 고치고 지울 수 있어요.',
@@ -660,9 +668,17 @@
       '말풍선을 눌러 여러 개를 고르고 <b>삭제</b> → <b>N개 삭제</b>를 한 번 더 누르면 한 번에 지워져요.',
       '내가 보낸 글은 길게 눌러 <b>✏️ 메시지 수정</b>으로 고칠 수 있고, 고치면 <b>(수정됨)</b> 표시가 붙어요.'
     ]],
+    ['새 톡방 만들기 · 가족 초대', [
+      '채팅 탭 맨 위 <b>＋ 새 톡방</b>을 눌러요. 함께할 가족을 고르고 방 이름을 적으면 만들어져요.',
+      '한 명만 고르면 <b>1:1 대화방</b>, 두 명 이상 고르면 <b>단톡방</b>이에요. 이름을 비우면 고른 가족 이름으로 자동으로 지어 드려요.',
+      '방 안 <b>⋮ → 👥 멤버 초대(추가)</b> 에서 + 초대를 누르면 그 가족이 바로 방에 들어와요.',
+      '아직 가족톡에 없는 가족은 초대코드나 <b>초대 링크 공유</b>로 들여보내면 들어오자마자 단톡방에 참여해요.'
+    ]],
     ['채팅방 이름 바꾸기 · 방 지우기', [
       '채팅방 오른쪽 위 <b>⋮</b> → <b>방 이름 바꾸기</b>에 새 이름을 넣고 <b>저장</b>을 눌러요.',
-      '같은 화면 아래 <b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 마지막 남은 방은 지울 수 없어요.'
+      '<b>🚪 방 나가기</b>는 내 목록에서만 빠지고 다른 가족 대화는 그대로 남아요. (단톡방은 멤버에서 빠져요)',
+      '<b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 모든 가족의 목록에서 사라지고 대화도 지워져요.',
+      '방이 하나도 없어도 <b>＋ 새 톡방</b>으로 언제든 새로 만들 수 있고, <b>🏠 우리 가족 단톡방 복구</b>도 쓸 수 있어요.'
     ]],
     ['페이·캘린더·앨범도 고치고 지우기', [
       '<b>페이</b> 거래 내역의 <b>✏️</b>로 금액·메모를 고치고 <b>🗑</b>로 지워요. 미션도 진행 중이면 고치고 지울 수 있어요.',
@@ -715,7 +731,7 @@
   }
 
   function guideHTML() {
-    const version = (FT && FT.APP_VERSION) || '1.5.9';
+    const version = (FT && FT.APP_VERSION) || '1.6.0';
     const tab = function (id, label) {
       const on = guideTab === id;
       return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
@@ -794,7 +810,8 @@
     const last = (!restore || forcedRoomId || pendingShare) ? null : lastViewForThisFamily();
     if (pendingShare) shareEntryHold = true;
     const savedTab = last && VIEW_TABS.indexOf(last.tab) >= 0 ? last.tab : null;
-    const savedRoomId = last && last.roomId && FT.getRoom(last.roomId) ? last.roomId : null;
+    const savedRoomId = last && last.roomId && FT.getRoom(last.roomId) &&
+      !FT.roomHiddenForMe(FT.getRoom(last.roomId)) ? last.roomId : null;
 
     currentTab = savedTab || 'family';
     renderAll();
@@ -956,7 +973,7 @@
 
   function chatsHTML() {
     const id = FT.myId();
-    const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.includes(id); });
+    const rooms = FT.visibleRooms().filter(function (r) { return r.memberIds.includes(id); });
     rooms.sort(function (a, b) {
       if (a.type === 'group' && b.type !== 'group') return -1;
       if (b.type === 'group' && a.type !== 'group') return 1;
@@ -987,7 +1004,24 @@
         '</div></button></li>';
     }).join('');
 
-    return '<div class="chats-view"><ul class="chat-list">' + rows + '</ul></div>';
+    const tools =
+      '<div class="chats-tools">' +
+        '<button class="new-room-btn" type="button" data-act="new-room">' +
+          '<span class="new-room-btn__plus" aria-hidden="true">＋</span> 새 톡방</button>' +
+      '</div>';
+    const restore = FT.hasGroupRoom() ? '' :
+      '<button class="room-restore" type="button" data-act="restore-family-room">' +
+        '<span class="room-restore__ico" aria-hidden="true">🏠</span>' +
+        '<span class="room-restore__body"><b>우리 가족 단톡방이 없어요</b>' +
+          '<span>눌러서 다시 만들기 — 가족 전원이 함께 들어와요</span></span>' +
+      '</button>';
+    const empty = rooms.length ? '<ul class="chat-list">' + rows + '</ul>' :
+      '<div class="room-empty">' +
+        '<b>아직 대화방이 없어요</b>' +
+        '<p>카톡처럼 새 톡방을 만들어<br>가족과 대화를 시작해 보세요.</p>' +
+        '<button class="btn btn--primary" type="button" data-act="new-room">＋ 새 톡방 만들기</button>' +
+      '</div>';
+    return '<div class="chats-view">' + tools + restore + empty + '</div>';
   }
 
   const ALBUM_FILTERS = [['all', '전체'], ['photo', '사진'], ['file', '파일'], ['link', '링크']];
@@ -2549,7 +2583,7 @@
     const f = baeminNewForm;
     const me = FT.myId();
     const editing = !!baeminEditId;
-    const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.includes(me); });
+    const rooms = FT.visibleRooms().filter(function (r) { return r.memberIds.includes(me); });
     const chips = rooms.map(function (r) {
       const mine = f.roomId === r.id;
       return '<button class="pay-chip' + (mine ? ' is-active' : '') + '" type="button" data-bmroom="' + r.id + '" ' +
@@ -3236,7 +3270,7 @@
 
   function travelSheetHTML(c) {
     const existing = FT.calendarForCourse(c.id);
-    const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.indexOf(FT.myId()) >= 0; });
+    const rooms = FT.visibleRooms().filter(function (r) { return r.memberIds.indexOf(FT.myId()) >= 0; });
     const roomChips = rooms.map(function (r) {
       const on = r.id === (travelForm.roomId || FT.familyRoomId());
       const ico = r.type === 'group' ? '👨‍👩‍👧‍👦' : '💬';
@@ -4622,11 +4656,29 @@
   function openInfo() {
     const room = FT.getRoom(currentRoomId);
     if (!room) return;
+    const meId = FT.myId();
     const memberList = FT.roomMembers(room);
     const members = memberList.map(function (m) {
       return '<div class="info-member">' + avatarHTML(m, 'avatar--sm') +
-        '<div><b>' + esc(m.name) + '</b> <span>' + esc(m.role) + '</span></div></div>';
+        '<div><b>' + esc(m.name) + '</b> <span>' + esc(m.role) + '</span></div>' +
+        (m.id === meId ? '<em class="info-member__me">나</em>' : '') + '</div>';
     }).join('');
+
+    // 아직 이 방에 없는 가족 — 한 명씩 바로 초대할 수 있다
+    const outside = FT.state.members.filter(function (m) { return room.memberIds.indexOf(m.id) < 0; });
+    const inviteRows = outside.map(function (m) {
+      return '<div class="info-invite-row">' + avatarHTML(m, 'avatar--sm') +
+        '<div class="info-invite-row__who"><b>' + esc(m.name) + '</b><span>' + esc(m.role) + '</span></div>' +
+        '<button class="btn btn--primary btn--sm" type="button" data-act="invite-member" data-id="' + m.id + '">+ 초대</button></div>';
+    }).join('');
+    const codeBlock = FT.isAdmin()
+      ? '<div class="info-code"><span class="info-code__label">아직 가족톡에 없는 가족은 초대코드로</span>' +
+          '<span class="info-code__value"><b>' + esc(FT.state.inviteCode) + '</b>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
+            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
+          '</span></div>'
+      : '<p class="set-note">아직 가족톡에 없는 가족은 방장에게 초대코드를 받아 들어오게 해 주세요.</p>';
+
     const photos = FT.photosOfRoom(room.id);
     const cells = photos.map(function (m) {
       return '<button class="album-cell" type="button" data-act="open-photo" data-id="' + m.id + '">' +
@@ -4636,6 +4688,13 @@
     $('#info-title').textContent = FT.roomTitle(room);
     const roomCount = (FT.state.rooms || []).length;
     $('#info-body').innerHTML =
+      '<div class="set-block invite-in-room"><div class="set-block__title"><span>👥 멤버 초대(추가)</span><span>' +
+          (outside.length ? outside.length + '명 더 올 수 있어요' : '모두 참여 중') + '</span></div>' +
+        (inviteRows ? '<div class="info-invites">' + inviteRows + '</div>' :
+          '<p class="set-note">가족 전원이 이 방에 있어요.</p>') +
+        (inviteRows ? '<p class="set-note">+ 초대를 누르면 바로 이 방에 들어와요. (1:1 방에 사람을 더하면 단톡방이 돼요)</p>' : '') +
+        codeBlock +
+      '</div>' +
       '<div class="set-block room-edit"><div class="set-block__title"><span>방 이름 바꾸기</span><span>' +
           (room.type === 'group' ? '가족 단톡방' : '1:1 대화') + '</span></div>' +
         '<div class="room-edit__row">' +
@@ -4649,10 +4708,101 @@
       '</div>' +
       '<div class="set-block"><div class="set-block__title"><span>이 대화방 관리</span><span>' + roomCount + '개 방</span></div>' +
         '<button class="btn btn--ghost btn--sm info-act" type="button" data-act="select-multi">☑️ 여러 개 선택 삭제</button>' +
-        '<button class="btn btn--ghost btn--sm info-act is-danger-ghost" type="button" data-act="delete-room">🗑 채팅방 삭제</button>' +
-        '<p class="set-note">방을 지우면 이 대화가 모두 사라지고 되돌릴 수 없어요. 마지막 남은 방은 지울 수 없어요.</p>' +
+        '<button class="btn btn--ghost btn--sm info-act" type="button" data-act="leave-room">🚪 방 나가기</button>' +
+        '<button class="btn btn--ghost btn--sm info-act is-danger-ghost" type="button" data-act="delete-room">🗑 채팅방 삭제(모든 가족)</button>' +
+        '<p class="set-note"><b>방 나가기</b>는 내 목록에서만 빠져요. 다른 가족의 대화는 그대로 남아요' +
+          (room.type === 'group' ? ' (단톡방은 멤버에서 빠집니다)' : '') + '.</p>' +
+        '<p class="set-note"><b>채팅방 삭제</b>는 모든 가족에게서 방이 사라지고 대화도 지워져요. 두 번 눌러야 지워집니다.</p>' +
       '</div>';
     openSheet(el.infoSheet);
+  }
+
+  /* ---------------- 새 톡방 만들기 (카톡처럼) ---------------- */
+  let newRoomPick = [];
+  let newRoomName = '';
+
+  function openNewRoom() {
+    newRoomPick = [];
+    newRoomName = '';
+    renderNewRoomSheet();
+    openSheet(el.newRoomSheet);
+  }
+
+  function renderNewRoomSheet() {
+    const meId = FT.myId();
+    const others = FT.state.members.filter(function (m) { return m.id !== meId; });
+    const rows = others.map(function (m) {
+      const on = newRoomPick.indexOf(m.id) >= 0;
+      return '<button class="pick-row' + (on ? ' is-on' : '') + '" type="button" data-act="pick-member" data-id="' + m.id + '" aria-pressed="' + on + '">' +
+        '<span class="pick-check" aria-hidden="true">' + (on ? '✓' : '') + '</span>' +
+        avatarHTML(m, 'avatar--sm') +
+        '<span class="pick-row__body"><b>' + esc(m.name) + '</b><span>' + esc(m.role) + '</span></span>' +
+      '</button>';
+    }).join('');
+    const count = newRoomPick.length;
+    const hint = count === 0 ? '함께할 가족을 한 명 이상 골라 주세요.'
+      : count === 1 ? '한 명만 골랐어요 — 1:1 대화방이 열려요.'
+      : count + '명이 함께하는 단톡방이 만들어져요.';
+    el.newRoomBody.innerHTML =
+      '<div class="set-block"><div class="set-block__title"><span>함께할 가족</span><span>' + count + '명 선택</span></div>' +
+        (others.length ? '<div class="pick-list">' + rows + '</div>' :
+          '<p class="set-note">아직 함께할 가족이 없어요. 설정에서 가족을 먼저 추가해 주세요.</p>') +
+      '</div>' +
+      '<div class="set-block"><div class="set-block__title"><span>방 이름</span><span>선택</span></div>' +
+        '<input id="new-room-name" class="field__input" type="text" maxlength="20" value="' + esc(newRoomName) + '" ' +
+          'placeholder="예: 우리 가족, 주말 나들이" autocomplete="off">' +
+        '<p class="set-note">비워 두면 고른 가족 이름으로 자동으로 지어 드려요.</p>' +
+      '</div>' +
+      '<p class="room-pick__hint">' + esc(hint) + '</p>' +
+      '<button class="btn btn--primary new-room-go" type="button" data-act="create-room"' + (count ? '' : ' disabled') + '>방 만들기</button>' +
+      (FT.hasGroupRoom() ? '' :
+        '<button class="btn btn--ghost info-act" type="button" data-act="restore-family-room">🏠 우리 가족 단톡방 복구</button>') +
+      '<div class="new-room-invite">' +
+        '<b>아직 가족톡에 없는 가족은</b>' +
+        '<p>초대코드 <b>' + esc(FT.state.inviteCode) + '</b> 를 알려 주거나 초대 링크를 보내면 바로 들어올 수 있어요.</p>' +
+        '<div class="new-room-invite__acts">' +
+          '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">초대코드 복사</button>' +
+          '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '초대 링크 공유</button>' +
+        '</div>' +
+      '</div>';
+    const input = $('#new-room-name');
+    if (input){
+      input.addEventListener('input', function () { newRoomName = input.value; });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && newRoomPick.length) {
+          e.preventDefault();
+          createRoomFromSheet();
+        }
+      });
+    }
+  }
+
+  function createRoomFromSheet() {
+    const res = FT.createRoom({ memberIds: newRoomPick.slice(), name: newRoomName });
+    if (!res || !res.ok) { toast((res && res.error) || '방을 만들지 못했어요'); return; }
+    const room = res.room;
+    closeSheets();
+    newRoomPick = [];
+    newRoomName = '';
+    if (res.existing) toast('이미 있는 방이에요 — 그 방을 열었어요');
+    else toast(res.type === 'direct' ? '1:1 대화방을 열었어요' : '새 단톡방을 만들었어요');
+    currentTab = 'chats';
+    renderAppbar();
+    renderView();
+    updateTabbar();
+    setTimeout(function () { openRoom(room.id); }, 120);
+  }
+
+  function restoreFamilyRoomFromUI() {
+    const res = FT.restoreFamilyRoom();
+    if (!res || !res.ok) { toast((res && res.error) || '단톡방을 복구하지 못했어요'); return; }
+    closeSheets();
+    currentTab = 'chats';
+    renderAppbar();
+    renderView();
+    updateTabbar();
+    toast(res.existing ? '우리 가족 단톡방으로 들어왔어요' : '🏠 우리 가족 단톡방을 다시 만들었어요');
+    setTimeout(function () { openRoom(res.room.id); }, 120);
   }
 
   /* 두 번 눌러 확인하는 버튼 — 실수로 바로 지워지지 않게 */
@@ -4762,6 +4912,8 @@
         const room = FT.getDirectRoom(id);
         if (room) openRoom(room.id);
       } else if (act === 'open-room') openRoom(id);
+      else if (act === 'new-room') openNewRoom();
+      else if (act === 'restore-family-room') restoreFamilyRoomFromUI();
       else if (act === 'open-photo') openLightbox(id);
       else if (act === 'open-allowance') openAllowanceSheet({});
       else if (act === 'open-mission') openMissionSheet();
@@ -5506,6 +5658,27 @@
         setTimeout(function () { enterSelectMode(); }, 240);
         return;
       }
+      if (act === 'invite-member') {
+        const res = FT.addRoomMembers(currentRoomId, [btn.getAttribute('data-id')]);
+        if (!res || !res.ok) { toast((res && res.error) || '초대하지 못했어요'); return; }
+        const who = memberById(res.added[0]);
+        renderChatHeader();
+        openInfo();
+        renderMessages(false);
+        toast((who ? who.name : '가족') + ' 님을 초대했어요' + (res.becameGroup ? ' · 단톡방이 되었어요' : ''));
+        if (res.becameGroup) renderView();
+        return;
+      }
+      if (act === 'leave-room') {
+        const infoRoom = FT.getRoom(currentRoomId);
+        if (!armButton(btn, '정말 나갈까요?')) return;
+        const res = FT.leaveRoom(currentRoomId);
+        if (!res.ok) { toast(res.error); return; }
+        closeSheets();
+        closeRoom();
+        toast(infoRoom && infoRoom.type === 'direct' ? '내 목록에서 이 대화를 뺐어요' : '방에서 나왔어요');
+        return;
+      }
       if (act === 'delete-room') {
         if (!armButton(btn, '정말 방을 지울까요?')) return;
         const res = FT.deleteRoom(currentRoomId);
@@ -5514,6 +5687,25 @@
         closeRoom();
         toast('채팅방을 삭제했어요');
       }
+    });
+
+    /* 새 톡방 만들기 시트 */
+    el.newRoomBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-act');
+      if (act === 'pick-member') {
+        const id = btn.getAttribute('data-id');
+        const at = newRoomPick.indexOf(id);
+        if (at >= 0) newRoomPick.splice(at, 1);
+        else newRoomPick.push(id);
+        renderNewRoomSheet();
+        return;
+      }
+      if (act === 'create-room') { createRoomFromSheet(); return; }
+      if (act === 'restore-family-room') { restoreFamilyRoomFromUI(); return; }
+      if (act === 'copy-code') { copyText(FT.state.inviteCode); return; }
+      if (act === 'share-invite') { shareInvite(); return; }
     });
 
     /* 사용 설명서 — 안드로이드 / 아이폰 탭 전환 */
@@ -5690,6 +5882,8 @@
     el.shareBody = $('#share-body');
     el.infoSheet = $('#info-sheet');
     el.infoBody = $('#info-body');
+    el.newRoomSheet = $('#new-room-sheet');
+    el.newRoomBody = $('#new-room-body');
     el.lightbox = $('#lightbox');
     el.lightboxClose = $('#lightbox-close');
     el.lightboxCaption = $('#lightbox-caption');

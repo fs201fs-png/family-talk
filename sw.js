@@ -1,5 +1,5 @@
 /* 가족톡 서비스 워커 — 홈 화면 설치 · 오프라인 열람 · 웹 푸시 알림 */
-const CACHE = 'family-talk-v20';
+const CACHE = 'family-talk-v21';
 /* 안 읽은 톡 개수(방별)를 담아 두는 아주 작은 저장소 — 알림/아이콘 숫자 배지용 */
 const BADGE_CACHE = 'family-talk-badge-v1';
 const BADGE_URL = '/__ft_badge__';

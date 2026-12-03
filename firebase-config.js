@@ -13,7 +13,9 @@ window.FT_CONFIG = Object.assign({
   MODE: 'firebase',          // 'demo' | 'firebase'
 
   // Firebase 모드에서 가족방을 식별하는 초대코드
-  FAMILY_CODE: 'fs3182',
+  // (2026-12-03 라이브 가족방 초대코드가 901234 로 바뀌어 맞춰 둡니다.
+  //  실제 가족 문서의 inviteCode 가 기준이고, 이 값은 연결 전 안내용입니다.)
+  FAMILY_CODE: '901234',
 
   // 처음 연결한 기기가 가족방을 새로 만들 수 있게 할지
   allowCreate: true,

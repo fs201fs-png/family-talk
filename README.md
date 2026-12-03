@@ -13,7 +13,7 @@
 ## 라이브 주소
 
 - **https://family-talk.201fs.workers.dev/** (Cloudflare Worker · v1.5.1 · 실제 가족 Firebase 연결)
-- https://fs201fs-png.github.io/family-talk/ (GitHub Pages · v1.5.9 · SW `family-talk-v20`)
+- https://fs201fs-png.github.io/family-talk/ (GitHub Pages · v1.6.0 · SW `family-talk-v21`)
 - 스마트폰 브라우저로 열고 "홈 화면에 추가"하면 앱처럼 설치됩니다.
 - 로그인 화면에는 초대코드를 표시하지 않습니다. 가족에게 받은 코드를 입력하세요.
 
@@ -51,6 +51,10 @@ python3 -m http.server 8080
 탭은 그대로 다섯 개이고, 상단 헤더의 **🛒 쇼핑·배달** 버튼이 **쿠팡 / 배민 / 쿠팡이츠** 세 탭(쿠팡 공용 장바구니·택배 보드, 배민 함께주문, 쿠팡이츠 가족 주문)을, **🧭 여행** 버튼이 60개 코스 여행 가이드북을 1탭으로 엽니다.
 
 ### 3. 채팅방
+- **＋ 새 톡방** (채팅 탭 맨 위): 고른 가족이 1명이면 **1:1**, 2명 이상이면 **단톡방**. 방 이름을 비우면 고른 가족 이름으로 자동으로 지어 줍니다.
+- **👥 멤버 초대(추가)** (채팅방 ⋮): 방에 없는 가족에게 **+ 초대**를 누르면 바로 들어오고, 1:1 방에 사람을 더하면 단톡방이 됩니다.
+- **가족 초대코드·초대 링크**를 방 안에서도 복사·공유 — 아직 앱에 없는 가족이 코드로 들어오면 기본 단톡방에 바로 참여합니다.
+- **방 나가기**(내 목록에서만)와 **채팅방 삭제**(모든 가족, 두 번 확인)를 구분했습니다. 방이 0개여도 **＋ 새 톡방**·**🏠 우리 가족 단톡방 복구**로 언제든 다시 시작할 수 있습니다.
 - 텍스트 전송, **사진 첨부** (`<input type="file" accept="image/*">` → 캔버스로 1000px·JPEG 82% 리사이즈)
 - **가족 이모티콘 8종** (직접 그린 SVG 캐릭터: 곰·토끼·고양이·병아리·강아지·판다·여우·파티곰)
 - 말풍선을 **길게 누르면**(또는 마우스 오른쪽 클릭) **답장(인용)·일정 만들기·공지 고정·복사·삭제**
@@ -147,7 +151,7 @@ family-talk/
 ├── firebase-config.js         # MODE('demo'|'firebase') 와 Firebase 키
 ├── data/courses.json          # 🧭 여행 가이드북 55개 코스 (원스톱 여행 가이드북과 같은 데이터)
 ├── manifest.webmanifest       # PWA 설치 정보
-├── sw.js                      # 오프라인 캐시 + 푸시 알림 서비스 워커 (family-talk-v20)
+├── sw.js                      # 오프라인 캐시 + 푸시 알림 서비스 워커 (family-talk-v21)
 ├── icons/                     # 앱 아이콘 (SVG·192·512·maskable)
 ├── assets/photos/             # 예시 가족 사진 4장
 ├── tests/run_tests.py         # 헤드리스 Chromium 자동 검증
@@ -174,7 +178,8 @@ python3 family-talk/tests/run_tests.py
 - 여행 가이드북(🧭 1탭 진입·60개 코스·7개 카테고리/케이블카 10·관광열차 5·지역 검색·상세 추천 이유/일정/2인·4인 견적·가족톡 공유 카드·카드 클릭·가족 캘린더 등록·다른 탭 동기화)까지 확인
 - 다른 탭 실시간 동기화, PWA manifest·서비스 워커, 콘솔·페이지 에러 0, 가로 오버플로 0px
 - 통과하면 `screenshots/` 에 결과 이미지를 다시 만들고, v1.5.8 화면은 `18-v158-baemin-easy.png` · `19-v158-coupang-eats.png`,
-  v1.5.9 쿠팡이츠 링크·캡처 화면은 `32-v159-coupang-eats-capture.png` 로 남깁니다.
+  v1.5.9 쿠팡이츠 링크·캡처 화면은 `32-v159-coupang-eats-capture.png`,
+  v1.6.0 새 톡방·멤버 초대 화면은 `34-v160-new-room.png` · `35-v160-room-invite.png` 로 남깁니다.
 
 라이브 배포(GitHub Pages) 검증 — 390×844로 실제 URL을 열어 로그인·단톡방·manifest·SW·오프라인 캐시까지 확인:
 
