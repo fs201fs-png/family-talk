@@ -197,6 +197,7 @@
         <svg viewBox="0 0 24 24" class="ico"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></svg>
       </button>
       <input type="file" id="photo-input" accept="image/*" hidden>
+      <input type="file" id="eats-photo-input" accept="image/*" multiple hidden>
       <input type="file" id="file-input" hidden>
     </form>
   </section>
@@ -299,15 +300,6 @@
       <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
     </header>
     <div class="sheet__scroll pay-form" id="baemin-body"></div>
-  </div>
-
-  <div id="eats-sheet" class="sheet sheet--pay" role="dialog" aria-modal="true" aria-label="쿠팡이츠 메뉴 담기" hidden>
-    <div class="sheet__grab"></div>
-    <header class="sheet__header">
-      <h2 id="eats-title">🍽️ 쿠팡이츠 메뉴 담기</h2>
-      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
-    </header>
-    <div class="sheet__scroll pay-form" id="eats-body"></div>
   </div>
 
   <div id="edit-sheet" class="sheet sheet--pay" role="dialog" aria-modal="true" aria-label="메시지 수정" hidden>

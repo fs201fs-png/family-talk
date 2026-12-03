@@ -72,7 +72,10 @@
   let baeminNewForm = { title: '', store: '', note: '', when: '', link: '', roomId: null };
   let baeminItemForm = { orderId: null, itemId: null, memberId: null, menu: '', option: '', qty: 1, price: 0 };
   let baeminOpenId = null;
-  let eatsForm = { storeId: null, itemId: null, memberId: null, store: '', url: '', note: '', menu: '', option: '', qty: 1, price: 0 };
+  let eatsCapturePhotos = [];       // 등록 전에 고른 메뉴 캡처(압축된 dataURL)
+  let eatsCaptureLink = '';         // 등록 입력칸에 남겨 두는 가게 링크
+  let eatsCaptureTarget = null;     // 사진을 더할 가게 카드 id (없으면 새 등록)
+  let eatsCaptureRoomId = null;     // 채팅방 + 메뉴로 들어왔을 때 카드를 올릴 방
   let travelCat = 'all';
   let travelQuery = '';
   let travelPeople = 'all';      // all | 2 | 3 | 4
@@ -566,10 +569,10 @@
       '<b>🛒 쇼핑·배달 → 배민</b> 입력칸에 링크를 붙여넣고 <b>🛵 가족방에 공유하고 시작</b>을 눌러요.',
       '카드의 <b>🛵 배민 함께주문 열기</b>로 같이 담고, 결제한 뒤 <b>💸 N빵 정산</b>을 누르면 끝이에요.'
     ]],
-    ['쿠팡이츠 메뉴 담기', [
-      '<b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠 → + 메뉴 담기</b>에서 가게명·메뉴·옵션·수량·단가를 넣어요.',
-      '쿠팡이츠 가게 링크를 붙여넣으면 <b>🍽️ 쿠팡이츠 열기</b> 버튼이 카드에 생겨요.',
-      '<b>담김 → 주문완료 → 배달완료</b> 칩으로 상태를 바꾸고, <b>💬 가족방 공유 · 💸 N빵 정산</b>도 카드에서 바로 해요.'
+    ['쿠팡이츠 — 링크·캡처만 올리기', [
+      '쿠팡이츠 앱에서 가게를 열고 링크를 복사해 <b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠</b> 위 입력칸에 붙여넣어요.',
+      '링크가 없으면 메뉴 화면을 캡처해 <b>📸 메뉴 캡처 올리기</b>로 사진만 골라도 돼요. (글자 입력 없음)',
+      '<b>🍽️ 가족방에 공유하고 시작</b>을 누르면 가족방에 카드와 사진이 올라가고, 가족 누구나 <b>📸 내 메뉴 캡처 추가</b>로 같은 카드에 사진을 보탤 수 있어요.'
     ]],
     ['여행 가이드북 조건 골라 보기', [
       '헤더 <b>🧭 여행</b> → 카테고리 아래 <b>👥 인원 · 🗓 기간 · 🚗 이동</b> 칩을 눌러요.',
@@ -643,10 +646,10 @@
       '<b>🛒 쇼핑·배달 → 배민</b> 입력칸에 링크를 붙여넣고 <b>🛵 가족방에 공유하고 시작</b>을 눌러요.',
       '카드의 <b>🛵 배민 함께주문 열기</b>로 같이 담고, 결제한 뒤 <b>💸 N빵 정산</b>을 누르면 끝이에요.'
     ]],
-    ['쿠팡이츠 메뉴 담기', [
-      '<b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠 → + 메뉴 담기</b>에서 가게명·메뉴·옵션·수량·단가를 넣어요.',
-      '쿠팡이츠 가게 링크를 붙여넣으면 <b>🍽️ 쿠팡이츠 열기</b> 버튼이 카드에 생겨요.',
-      '<b>담김 → 주문완료 → 배달완료</b> 칩으로 상태를 바꾸고, <b>💬 가족방 공유 · 💸 N빵 정산</b>도 카드에서 바로 해요.'
+    ['쿠팡이츠 — 링크·캡처만 올리기', [
+      '쿠팡이츠 앱에서 가게를 열고 링크를 복사해 <b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠</b> 위 입력칸에 붙여넣어요.',
+      '링크가 없으면 메뉴 화면을 캡처해 <b>📸 메뉴 캡처 올리기</b>로 사진만 골라도 돼요. (글자 입력 없음)',
+      '<b>🍽️ 가족방에 공유하고 시작</b>을 누르면 가족방에 카드와 사진이 올라가고, 가족 누구나 <b>📸 내 메뉴 캡처 추가</b>로 같은 카드에 사진을 보탤 수 있어요.'
     ]],
     ['여행 가이드북 조건 골라 보기', [
       '헤더 <b>🧭 여행</b> → 카테고리 아래 <b>👥 인원 · 🗓 기간 · 🚗 이동</b> 칩을 눌러요.',
@@ -712,7 +715,7 @@
   }
 
   function guideHTML() {
-    const version = (FT && FT.APP_VERSION) || '1.5.8';
+    const version = (FT && FT.APP_VERSION) || '1.5.9';
     const tab = function (id, label) {
       const on = guideTab === id;
       return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
@@ -1708,7 +1711,7 @@
       '<button class="action-item" type="button" data-attach="baemin">' +
         '<span class="action-emoji">🛵</span>배민 함께주문 열기</button>' +
       '<button class="action-item" type="button" data-attach="eats">' +
-        '<span class="action-emoji">🍽️</span>쿠팡이츠 메뉴 담기</button>' +
+        '<span class="action-emoji">🍽️</span>쿠팡이츠 링크·캡처로 담기</button>' +
       '<button class="action-item" type="button" data-attach="schedule">' +
         '<svg viewBox="0 0 24 24" class="ico"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.8h17.2M8.2 3.4v3.2M15.8 3.4v3.2"/></svg>📅 일정 만들기</button>' +
       '<button class="action-item" type="button" data-attach="info">' + ICON.chat + '대화 정보</button>';
@@ -1903,6 +1906,8 @@
      ========================================================= */
   function openShop(section) {
     if (section) shopSection = section;
+    // 쇼핑 화면을 새로 열면, 채팅 + 메뉴에서 넘어온 '공유할 방' 기억은 지운다
+    eatsCaptureRoomId = null;
     if (currentTab !== 'shop') shopPrevTab = currentTab;
     currentTab = 'shop';
     renderAppbar();
@@ -2200,7 +2205,7 @@
   }
 
   /* =========================================================
-     🍽️ 쿠팡이츠 탭 — 가게·메뉴 상세 카드 · 상태 · 합계
+     🍽️ 쿠팡이츠 탭 — 링크 1칸 + 메뉴 캡처 (v1.5.9 · 글자 입력 제로)
      ========================================================= */
   function eatsStatusLabel(status) {
     return status === 'arrived' ? '배달완료' : status === 'ordered' ? '주문완료' : '담김';
@@ -2210,33 +2215,58 @@
     const c = FT.coupangEatsCounts();
     const list = FT.coupangEatsList();
     const total = FT.coupangEatsTotal();
-    const people = {};
-    list.forEach(function (o) {
-      FT.coupangEatsItems(o).forEach(function (i) { people[i.memberId] = true; });
-    });
-    const n = Object.keys(people).length || FT.state.members.length || 1;
+    let photoCount = 0;
+    list.forEach(function (o) { photoCount += FT.coupangEatsPhotos(o).length; });
     return '<div class="shop-hero is-eats">' +
         '<div class="shop-hero__text"><b>🍽️ 쿠팡이츠 가족 주문</b>' +
-          '<span>가게·메뉴 상세 · 주문·배달까지 확인</span></div>' +
+          '<span>링크 한 칸 + 메뉴 캡처면 끝 · 글자는 안 써도 돼요</span></div>' +
         '<a class="shop-open is-eats" href="https://www.coupangeats.com/" target="_blank" rel="noopener noreferrer">쿠팡이츠 열기 ↗</a>' +
       '</div>' +
+      eatsEasyHTML() +
       '<div class="shop-stats">' +
         '<span class="shop-stat is-cart">담김 <b>' + c.cart + '</b></span>' +
         '<span class="shop-stat is-ordered">주문 <b>' + c.ordered + '</b></span>' +
         '<span class="shop-stat is-arrived">배달 <b>' + c.arrived + '</b></span>' +
-        '<button class="btn btn--primary btn--sm shop-add" type="button" data-act="eats-add">+ 메뉴 담기</button>' +
+        (photoCount ? '<span class="shop-stat is-photo">📸 캡처 <b>' + photoCount + '</b></span>' : '') +
       '</div>' +
       (list.length
-        ? '<div class="eats-total"><span>전체 합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
-          '<span class="eats-total__sub">' + list.length + '곳 · ' + n + '명 · 1인당 약 ' + FT.fmtWon(Math.round(total / n)) + '원</span></div>'
+        ? '<div class="eats-total"><span>가게 합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
+          '<span class="eats-total__sub">' + list.length + '곳 · 메뉴 금액을 넣은 카드만 합산</span></div>'
         : '') +
       (list.length
         ? '<ul class="eats-list">' + list.map(coupangEatsStoreHTML).join('') + '</ul>'
-        : '<p class="shop-empty">아직 담은 메뉴가 없어요.<br>가게명과 메뉴를 넣으면 합계와 N빵까지 바로 계산해요.</p>');
+        : '<p class="shop-empty">아직 담은 가게가 없어요.<br>위에 가게 링크를 붙이거나 메뉴 캡처만 올려 보세요.</p>');
+  }
+
+  /* 가게 링크 1칸 + 캡처 사진 + 큰 등록 버튼 (배민 함께주문과 같은 방식) */
+  function eatsEasyHTML() {
+    const picked = eatsCapturePhotos || [];
+    const thumbs = picked.length
+      ? '<ul class="eats-easy__thumbs" id="eats-easy-thumbs">' + picked.map(function (src, i) {
+          return '<li class="eats-easy__thumb">' +
+            '<img src="' + esc(src) + '" alt="메뉴 캡처 ' + (i + 1) + '">' +
+            '<button class="eats-easy__rm" type="button" data-act="eats-capture-remove" data-i="' + i + '" aria-label="이 캡처 빼기">✕</button>' +
+          '</li>';
+        }).join('') + '</ul>' +
+        '<p class="eats-easy__count">📸 메뉴 캡처 ' + picked.length + '장 준비됨</p>'
+      : '';
+    return '<section class="eats-easy" aria-label="쿠팡이츠 링크와 메뉴 캡처로 등록">' +
+        '<div class="eats-easy__head">🍽️ 링크 + 캡처, 이거면 끝</div>' +
+        '<p class="eats-easy__hint">가게 링크를 붙여넣거나, 메뉴 화면을 캡처해 올려요. <b>둘 중 하나만</b> 해도 돼요.</p>' +
+        '<input id="eats-easy-link" class="pay-input" type="text" inputmode="url" autocomplete="off" maxlength="300" ' +
+          'value="' + esc(eatsCaptureLink) + '" placeholder="쿠팡이츠 가게 링크 붙여넣기 (https:// 자동)" aria-label="쿠팡이츠 가게 링크">' +
+        '<button class="eats-easy__pick" type="button" data-act="eats-pick-photos">' +
+          '📸 메뉴 캡처 올리기 <em>여러 장 OK</em></button>' +
+        thumbs +
+        '<button class="btn btn--primary eats-easy__submit" type="button" data-act="eats-capture-create">' +
+          '🍽️ 가족방에 공유하고 시작</button>' +
+      '</section>';
   }
 
   function coupangEatsStoreHTML(order) {
     const items = FT.coupangEatsItems(order);
+    const photos = FT.coupangEatsPhotos(order);
+    const label = FT.coupangEatsLabel(order);
     const total = FT.coupangEatsStoreTotal(order);
     const status = order.status;
     const steps = [['in_cart', '담김'], ['ordered', '주문완료'], ['arrived', '배달완료']].map(function (s) {
@@ -2246,28 +2276,44 @@
       return '<button class="eats-step' + (on ? ' is-on' : '') + (rankThis < rankNow ? ' is-done' : '') + '" type="button" ' +
         'data-act="eats-status" data-id="' + esc(order.id) + '" data-status="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + '</button>';
     }).join('<i class="eats-step__line"></i>');
+    const gallery = photos.length
+      ? '<ul class="eats-photos">' + photos.map(function (p) {
+          const who = memberById(p.memberId);
+          const img = '<img src="' + esc(p.image) + '" alt="메뉴 캡처" loading="lazy">';
+          return '<li class="eats-photo">' +
+            (p.id
+              ? '<button class="eats-photo__btn" type="button" data-act="eats-photo-open" data-id="' + esc(p.id) + '" aria-label="메뉴 캡처 크게 보기">' + img + '</button>'
+              : '<span class="eats-photo__btn">' + img + '</span>') +
+            '<span class="eats-photo__who">' + esc(who ? who.name : '가족') + '</span>' +
+          '</li>';
+        }).join('') + '</ul>'
+      : '<p class="eats-empty">📸 메뉴 캡처를 올리면 가족 모두 같이 봐요</p>';
     const rows = items.length
       ? '<ul class="eats-items">' + items.map(function (i) { return coupangEatsItemHTML(order, i); }).join('') + '</ul>'
-      : '<p class="eats-empty">메뉴를 하나 담아 주세요</p>';
-    return '<li class="eats-store is-' + esc(status) + '">' +
+      : '';
+    return '<li class="eats-store is-' + esc(status) + '" data-store="' + esc(order.id) + '">' +
       '<div class="eats-store__head">' +
-        '<b>🏪 ' + esc(order.store) + '</b>' +
+        '<b>🏪 ' + esc(label) + '</b>' +
         '<span class="eats-state is-' + esc(status) + '">' + eatsStatusLabel(status) + '</span>' +
       '</div>' +
-      (order.note ? '<p class="eats-store__note">📝 ' + esc(order.note) + '</p>' : '') +
       (order.url
-        ? '<a class="eats-link" href="' + esc(order.url) + '" target="_blank" rel="noopener noreferrer" data-act="eats-link-open" data-id="' + esc(order.id) + '">🔗 ' + esc(eatsLinkLabel(order.url)) + '</a>'
-        : '') +
+        ? '<p class="eats-link">🔗 ' + esc(eatsLinkLabel(order.url)) + '</p>'
+        : '<p class="eats-nolink">🔗 링크 없이 캡처로만 담은 가게예요</p>') +
+      gallery +
+      '<button class="eats-photo-add" type="button" data-act="eats-photo-add" data-id="' + esc(order.id) + '">' +
+        '📸 내 메뉴 캡처 추가</button>' +
       '<div class="eats-steps">' + steps + '</div>' +
       rows +
-      '<div class="eats-store__sum"><span>가게 합계</span><b>' + FT.fmtWon(total) + '원</b></div>' +
-      '<div class="eats-store__acts">' +
+      (total > 0
+        ? '<div class="eats-store__sum"><span>메뉴 합계</span><b>' + FT.fmtWon(total) + '원</b></div>'
+        : '') +
+      '<div class="eats-bigbar">' +
         (order.url
-          ? '<a class="eats-act is-primary" href="' + esc(order.url) + '" target="_blank" rel="noopener noreferrer">🍽️ 쿠팡이츠 열기</a>'
+          ? '<a class="eats-openbig" href="' + esc(order.url) + '" target="_blank" rel="noopener noreferrer" data-act="eats-link-open" data-id="' + esc(order.id) + '">🍽️ 쿠팡이츠 열기</a>'
           : '') +
-        '<button class="eats-act" type="button" data-act="eats-share" data-id="' + esc(order.id) + '">💬 가족방 공유</button>' +
-        '<button class="eats-act" type="button" data-act="eats-split" data-id="' + esc(order.id) + '">💸 N빵 정산</button>' +
-        '<button class="eats-act is-del" type="button" data-act="eats-del" data-id="' + esc(order.id) + '" aria-label="가게 주문 삭제">🗑️</button>' +
+        '<button class="eats-big" type="button" data-act="eats-share" data-id="' + esc(order.id) + '">💬 가족방 공유</button>' +
+        '<button class="eats-big" type="button" data-act="eats-split" data-id="' + esc(order.id) + '">💸 N빵 정산</button>' +
+        '<button class="eats-big is-del" type="button" data-act="eats-del" data-id="' + esc(order.id) + '" aria-label="가게 카드 삭제">🗑️ 삭제</button>' +
       '</div></li>';
   }
 
@@ -2276,10 +2322,10 @@
     return t.length > 34 ? t.slice(0, 34) + '…' : t;
   }
 
+  /* 예전 버전에서 담은 메뉴 줄(가게명·메뉴·옵션·수량·단가)이 있으면 그대로 보여 준다 */
   function coupangEatsItemHTML(order, item) {
     const who = memberById(item.memberId);
     const lineTotal = Math.round((Number(item.price) || 0) * (Number(item.qty) || 0));
-    const locked = order.status !== 'in_cart';
     return '<li class="eats-item">' +
       '<div class="eats-item__body">' +
         '<b>' + esc(item.menu) + '</b>' +
@@ -2288,128 +2334,121 @@
           ? FT.fmtWon(item.price) + '원 × ' + item.qty + ' = <b>' + FT.fmtWon(lineTotal) + '원</b>'
           : '가격 미정 · ' + item.qty + '개') + '</span>' +
         '<span class="eats-item__who">' + avatarHTML(who, 'avatar--xs') + esc(who ? who.name : '가족') + '</span>' +
-      '</div>' +
-      (locked ? '' : '<div class="eats-item__acts">' +
-        '<button type="button" data-act="eats-edit" data-id="' + esc(item.id) + '" data-store="' + esc(order.id) + '">수정</button>' +
-        '<button class="eats-item__del" type="button" data-act="eats-item-del" data-id="' + esc(item.id) + '" data-store="' + esc(order.id) + '" aria-label="메뉴 삭제">✕</button></div>') +
-      '</li>';
+      '</div></li>';
   }
 
-  function openEatsSheet(opts) {
-    const o = opts || {};
-    const order = o.storeId ? FT.coupangEatsStore(o.storeId) : null;
-    const item = order && o.itemId ? (order.items || []).find(function (i) { return i.id === o.itemId; }) : null;
-    eatsForm = {
-      storeId: order ? order.id : null,
-      itemId: item ? item.id : null,
-      memberId: item ? item.memberId : (o.memberId || FT.myId()),
-      store: order ? order.store : (o.store || ''),
-      url: order ? (order.url || '') : (o.url || ''),
-      note: order ? (order.note || '') : (o.note || ''),
-      menu: item ? item.menu : '',
-      option: item ? (item.option || '') : '',
-      qty: item ? item.qty : 1,
-      price: item ? item.price : 0
-    };
-    const titleEl = $('#eats-sheet .sheet__header h2');
-    if (titleEl) titleEl.textContent = item ? '🍽️ 메뉴 수정' : '🍽️ 쿠팡이츠 메뉴 담기';
-    el.eatsBody.innerHTML = eatsSheetHTML();
-    openSheet(el.eatsSheet);
+  /* --- 캡처 사진 고르기 · 압축 · 등록 --- */
+  // 메뉴판 글씨가 읽히면서도 가족 문서·사진 문서를 가볍게 두는 크기
+  const EATS_CAPTURE_MAX_SIDE = 900;
+  const EATS_CAPTURE_BUDGET = 180 * 1024;   // 사진 한 장 목표(바이트)
+
+  function compressEatsCapture(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type)) { reject(new Error('not image')); return; }
+      const reader = new FileReader();
+      reader.onerror = function () { reject(new Error('read')); };
+      reader.onload = function () {
+        const img = new Image();
+        img.onerror = function () { reject(new Error('decode')); };
+        img.onload = function () {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          const scale = Math.min(1, EATS_CAPTURE_MAX_SIDE / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let url = canvas.toDataURL('image/jpeg', 0.78);
+          const qualities = [0.62, 0.5];
+          for (let i = 0; i < qualities.length && dataUrlBytes(url) > EATS_CAPTURE_BUDGET; i++) {
+            url = canvas.toDataURL('image/jpeg', qualities[i]);
+          }
+          resolve(url);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
-  function eatsSheetHTML() {
-    const f = eatsForm;
-    const editing = !!f.itemId;
-    const amount = (Number(f.price) || 0) * (Number(f.qty) || 0);
-    const memberChips = FT.state.members.map(function (m) {
-      const on = f.memberId === m.id;
-      return '<button class="pay-chip pay-chip--person' + (on ? ' is-active' : '') + '" type="button" ' +
-        'data-eats-member="' + m.id + '" aria-pressed="' + on + '">' + avatarHTML(m, 'avatar--xs') +
-        '<span>' + esc(m.name) + '</span>' + (m.id === FT.myId() ? '<em>나</em>' : '') + '</button>';
-    }).join('');
-    return '<p class="pay-form__note" style="margin-top:0">가게와 메뉴를 넣으면 가족 모두가 보고, 합계와 N빵까지 한 번에 계산돼요.</p>' +
-      '<div class="pay-form__group">' +
-        '<p class="pay-form__label">가게명</p>' +
-        '<input id="eats-store" class="pay-input" type="text" maxlength="30" value="' + esc(f.store) + '" ' +
-          'placeholder="예: 한입버거 송도점" aria-label="가게명">' +
-        '<p class="pay-form__label">쿠팡이츠 링크 <span>선택</span></p>' +
-        '<input id="eats-url" class="pay-input" type="url" inputmode="url" maxlength="300" value="' + esc(f.url) + '" ' +
-          'placeholder="쿠팡이츠 앱에서 복사한 가게 주소" aria-label="쿠팡이츠 링크">' +
-        '<p class="pay-form__label">메모 <span>선택</span></p>' +
-        '<input id="eats-note" class="pay-input" type="text" maxlength="40" value="' + esc(f.note) + '" ' +
-          'placeholder="예: 9시까지 주문" aria-label="메모">' +
-      '</div>' +
-      '<div class="pay-form__group">' +
-        '<p class="pay-form__label">메뉴명</p>' +
-        '<input id="eats-menu" class="pay-input" type="text" maxlength="40" value="' + esc(f.menu) + '" ' +
-          'placeholder="예: 치즈버거 세트" aria-label="메뉴명">' +
-        '<p class="pay-form__label">옵션 <span>맛 · 사이즈 · 사이드</span></p>' +
-        '<input id="eats-option" class="pay-input" type="text" maxlength="40" value="' + esc(f.option) + '" ' +
-          'placeholder="예: 라지 · 콜라 제로" aria-label="옵션">' +
-        '<div class="shop-row2">' +
-          '<label class="shop-field"><span>수량</span>' +
-            '<input id="eats-qty" class="pay-input" type="number" min="1" max="20" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
-          '<label class="shop-field"><span>단가(원)</span>' +
-            '<input id="eats-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="모르면 비워 두세요" aria-label="단가"></label>' +
-        '</div>' +
-        '<p class="pay-form__label">담은 사람</p><div class="pay-chips">' + memberChips + '</div>' +
-      '</div>' +
-      '<p class="pay-form__sum">이 메뉴 합계 <b id="eats-total">' +
-        (amount > 0 ? FT.fmtWon(amount) + '원' : '가격 미정') + '</b></p>' +
-      '<button class="btn btn--primary pay-submit" type="button" data-act="save-eats-item">' +
-        (editing ? '수정 저장' : '🍽️ 담기') + '</button>';
+  function openEatsEasy() {
+    // 채팅방의 + 메뉴로 들어오면 그 방에 카드를 올릴 수 있게 기억하고, 쇼핑 화면으로 넘어간다
+    const fromRoom = currentRoomId;
+    if (fromRoom) closeRoom();
+    openShop('eats');
+    eatsCaptureRoomId = fromRoom || null;
+    const linkEl = $('#eats-easy-link');
+    if (linkEl) linkEl.scrollIntoView({ block: 'center' });
   }
 
-  function readEatsInputs() {
-    const storeEl = $('#eats-store');
-    if (storeEl) eatsForm.store = storeEl.value;
-    const urlEl = $('#eats-url');
-    if (urlEl) eatsForm.url = urlEl.value.trim();
-    const noteEl = $('#eats-note');
-    if (noteEl) eatsForm.note = noteEl.value;
-    const menuEl = $('#eats-menu');
-    if (menuEl) eatsForm.menu = menuEl.value;
-    const optEl = $('#eats-option');
-    if (optEl) eatsForm.option = optEl.value;
-    const qtyEl = $('#eats-qty');
-    if (qtyEl) eatsForm.qty = Math.max(1, Math.min(20, Number(qtyEl.value) || 1));
-    const priceEl = $('#eats-price');
-    if (priceEl) eatsForm.price = Number(String(priceEl.value).replace(/[^0-9]/g, '')) || 0;
+  function pickEatsPhotos(orderId) {
+    eatsCaptureTarget = orderId || null;
+    const input = el.eatsPhotoInput;
+    if (!input) { toast('이 기기에서는 사진을 고를 수 없어요'); return; }
+    input.value = '';
+    input.click();
   }
 
-  function refreshEatsTotal() {
-    readEatsInputs();
-    const box = $('#eats-total');
-    if (!box) return;
-    const amount = (Number(eatsForm.price) || 0) * (Number(eatsForm.qty) || 0);
-    box.textContent = amount > 0 ? FT.fmtWon(amount) + '원' : '가격 미정';
-  }
-
-  function submitEatsItem() {
-    readEatsInputs();
-    const f = eatsForm;
-    let res;
-    if (f.itemId && f.storeId) {
-      res = FT.updateCoupangEatsItem(f.storeId, f.itemId, {
-        menu: f.menu, option: f.option, qty: f.qty, price: f.price, memberId: f.memberId,
-        store: f.store, url: f.url
-      });
-    } else {
-      res = FT.addCoupangEatsItem({
-        storeId: f.storeId, store: f.store, url: f.url, note: f.note,
-        menu: f.menu, option: f.option, qty: f.qty, price: f.price, memberId: f.memberId,
-        roomId: currentRoomId
-      });
+  async function handleEatsPhotoFiles(files) {
+    const list = Array.prototype.slice.call(files || []).slice(0, 8);
+    if (!list.length) return;
+    const target = eatsCaptureTarget;
+    eatsCaptureTarget = null;
+    const made = [];
+    for (let i = 0; i < list.length; i++) {
+      try {
+        made.push(await compressEatsCapture(list[i]));
+      } catch (err) { /* 이미지가 아닌 파일은 건너뛴다 */ }
     }
+    if (!made.length) { toast('이미지 파일만 올릴 수 있어요'); return; }
+    if (target) {
+      const res = FT.addCoupangEatsPhotos(target, made);
+      if (!res.ok) { toast(res.error); return; }
+      const order = res.order;
+      toast('📸 ' + FT.coupangEatsLabel(order) + '에 캡처 ' + res.count + '장을 더했어요');
+      renderAppbar();
+      if (currentTab === 'shop') renderView();
+      if (currentRoomId) renderMessages(false);
+      return;
+    }
+    eatsCapturePhotos = eatsCapturePhotos.concat(made);
+    toast('📸 캡처 ' + made.length + '장 준비됨 · 🍽️ 가족방에 공유하고 시작을 눌러 주세요');
+    if (currentTab === 'shop') {
+      const keep = el.view.scrollTop;
+      renderView();
+      el.view.scrollTop = keep;
+    }
+  }
+
+  function submitEatsCapture() {
+    const linkEl = $('#eats-easy-link');
+    const link = linkEl ? linkEl.value.trim() : eatsCaptureLink;
+    eatsCaptureLink = link;
+    const photos = (eatsCapturePhotos || []).slice();
+    if (!link && !photos.length) {
+      toast('가게 링크나 메뉴 캡처 중 하나만 넣어 주세요');
+      if (linkEl) linkEl.focus();
+      return;
+    }
+    const res = FT.createCoupangEatsCapture({ url: link, photos: photos, roomId: eatsCaptureRoomId || currentRoomId });
     if (!res.ok) { toast(res.error); return; }
-    closeSheets();
-    toast(f.itemId ? '메뉴를 수정했어요'
-      : ((Number(f.price) || 0) > 0
-        ? '🍽️ ' + FT.fmtWon(f.price * f.qty) + '원 메뉴를 담았어요'
-        : '🍽️ 메뉴를 담았어요 · 가격은 나중에 채워도 돼요'));
-    eatsForm = { storeId: null, itemId: null, memberId: FT.myId(), store: '', url: '', note: '', menu: '', option: '', qty: 1, price: 0 };
+    const shared = FT.shareCoupangEatsStore(res.order.id);
+    eatsCapturePhotos = [];
+    eatsCaptureLink = '';
+    eatsCaptureRoomId = null;
+    shopSection = 'eats';
     renderAppbar();
     if (currentTab === 'shop') renderView();
+    const room = shared.ok ? FT.getRoom(shared.roomId) : null;
+    toast(shared.ok
+      ? '🍽️ ' + (room ? '「' + FT.roomTitle(room) + '」' : '가족방') + '에 공유했어요' +
+        (photos.length ? ' · 캡처 ' + photos.length + '장' : '')
+      : '🍽️ 가게 카드를 만들었어요 · 💬 가족방 공유를 눌러 보세요');
+    if (currentRoomId) renderMessages(false);
   }
 
   /* 배민 함께주문 링크로 바로 주문판을 만들고 가족방에 공유 */
@@ -2462,7 +2501,7 @@
   function openEatsSplit(storeId) {
     const order = FT.coupangEatsStore(storeId);
     if (!order) { toast('가게 주문을 찾을 수 없어요'); return; }
-    openSplitSheet({ total: FT.coupangEatsStoreTotal(order), memo: order.store + ' N빵' });
+    openSplitSheet({ total: FT.coupangEatsStoreTotal(order), memo: FT.coupangEatsLabel(order) + ' N빵' });
   }
 
   function shareEatsFromUI(storeId) {
@@ -4824,16 +4863,20 @@
         shareBaeminOrderFromUI(id);
       } else if (act === 'baemin-split') {
         openBaeminSplit(id);
-      } else if (act === 'eats-add') {
-        openEatsSheet({});
-      } else if (act === 'eats-edit') {
-        openEatsSheet({ storeId: btn.getAttribute('data-store'), itemId: id });
-      } else if (act === 'eats-item-del') {
-        if (!armButton(btn, '삭제?')) return;
-        const r = FT.removeCoupangEatsItem(btn.getAttribute('data-store'), id);
-        toast(r.ok ? '메뉴를 뺐어요' : r.error);
-        renderAppbar();
-        if (currentTab === 'shop') renderView();
+      } else if (act === 'eats-pick-photos') {
+        pickEatsPhotos(null);
+      } else if (act === 'eats-capture-create') {
+        submitEatsCapture();
+      } else if (act === 'eats-capture-remove') {
+        const at = Number(btn.getAttribute('data-i'));
+        if (at >= 0 && at < eatsCapturePhotos.length) {
+          eatsCapturePhotos.splice(at, 1);
+          renderView();
+        }
+      } else if (act === 'eats-photo-add') {
+        pickEatsPhotos(id);
+      } else if (act === 'eats-photo-open') {
+        if (id) openLightbox(id);
       } else if (act === 'eats-status') {
         setEatsStatus(id, btn.getAttribute('data-status'));
       } else if (act === 'eats-share') {
@@ -4873,11 +4916,13 @@
       }
     });
 
-    /* 여행 가이드북 검색 */
+    /* 여행 가이드북 검색 · 쿠팡이츠 링크 입력 */
     el.view.addEventListener('input', function (e) {
       if (e.target && e.target.id === 'travel-q') {
         travelQuery = e.target.value;
         renderTravelList();
+      } else if (e.target && e.target.id === 'eats-easy-link') {
+        eatsCaptureLink = e.target.value;
       }
     });
 
@@ -4921,7 +4966,7 @@
         else if (what === 'pay') openAllowanceSheet({});
         else if (what === 'coupang') openShopItemSheet({});
         else if (what === 'baemin') openBaeminNewSheet({});
-        else if (what === 'eats') openEatsSheet({});
+        else if (what === 'eats') openEatsEasy();
         else if (what === 'schedule') openScheduleSheet({});
         else if (what === 'info') openInfo();
       }, 260);
@@ -5252,21 +5297,14 @@
       }
     });
 
-    /* 쿠팡이츠 주문 시트 */
-    el.eatsBody.addEventListener('input', function (e) {
-      if (e.target && (e.target.id === 'eats-qty' || e.target.id === 'eats-price')) refreshEatsTotal();
-    });
-    el.eatsBody.addEventListener('click', function (e) {
-      const btn = e.target.closest('[data-act],[data-eats-member]');
-      if (!btn) return;
-      if (btn.hasAttribute('data-eats-member')) {
-        readEatsInputs();
-        eatsForm.memberId = btn.getAttribute('data-eats-member');
-        el.eatsBody.innerHTML = eatsSheetHTML();
-        return;
-      }
-      if (btn.getAttribute('data-act') === 'save-eats-item') submitEatsItem();
-    });
+    /* 쿠팡이츠 메뉴 캡처 — 고른 사진을 줄여서 바로 카드에 붙인다 */
+    if (el.eatsPhotoInput) {
+      el.eatsPhotoInput.addEventListener('change', function (e) {
+        const files = e.target.files ? Array.prototype.slice.call(e.target.files) : [];
+        e.target.value = '';
+        handleEatsPhotoFiles(files);
+      });
+    }
 
     /* 배민 새 주문판 시트 */
     el.baeminNewBody.addEventListener('click', function (e) {
@@ -5632,8 +5670,7 @@
     el.baeminNewBody = $('#baemin-new-body');
     el.baeminSheet = $('#baemin-sheet');
     el.baeminBody = $('#baemin-body');
-    el.eatsSheet = $('#eats-sheet');
-    el.eatsBody = $('#eats-body');
+    el.eatsPhotoInput = $('#eats-photo-input');
     el.travelSheet = $('#travel-sheet');
     el.travelBody = $('#travel-body');
     el.composer = $('#composer');

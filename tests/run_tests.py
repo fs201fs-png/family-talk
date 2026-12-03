@@ -694,7 +694,7 @@ def run():
               "가족 페이 보내기" in attach_items and "일정 만들기" in attach_items)
         check("+ 메뉴에 🛒 쿠팡 담기·🛵 배민 함께주문·🍽️ 쿠팡이츠",
               "쿠팡 장바구니 담기" in attach_items and "배민 함께주문 열기" in attach_items and
-              "쿠팡이츠 메뉴 담기" in attach_items, attach_items.replace("\n", " / "))
+              "쿠팡이츠 링크·캡처로 담기" in attach_items, attach_items.replace("\n", " / "))
         pp.click('[data-attach="link"]')
         pp.wait_for_timeout(500)
         pp.fill("#link-url", "https://example.com/family-notice")
@@ -1263,8 +1263,8 @@ def run():
               }
               return {cache: names, ok: false};
             }""")
-        check("여행 데이터 오프라인 캐시(family-talk-v19)",
-              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v19", tv_cache)
+        check("여행 데이터 오프라인 캐시(family-talk-v20)",
+              tv_cache.get("ok") and tv_cache.get("cache") == "family-talk-v20", tv_cache)
         ctx3.close()
 
         # =====================================================
@@ -1584,14 +1584,14 @@ def run():
         sw_src = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
         store_src = open(os.path.join(ROOT, "js", "store.js"), encoding="utf-8").read()
         app_src = open(os.path.join(ROOT, "js", "app.js"), encoding="utf-8").read()
-        check("sw.js 캐시 family-talk-v19", "const CACHE = 'family-talk-v19'" in sw_src)
+        check("sw.js 캐시 family-talk-v20", "const CACHE = 'family-talk-v20'" in sw_src)
         check("sw.js 공유 쿼리 이동 요청 통과", "share_text" in sw_src)
         check("sw.js 알림 silent:false", "silent: false" in sw_src)
         check("sw.js 알림 vibrate", "vibrate: [250, 100, 250]" in sw_src)
         check("sw.js 알림 renotify:true", "renotify: true" in sw_src)
         check("sw.js 숫자 배지·메시지 처리",
               all(k in sw_src for k in ("setAppBadge", "clearAppBadge", "ft-sync-badge", "ft-clear-badge")))
-        check("앱 버전 1.5.8", "APP_VERSION = '1.5.8'" in store_src)
+        check("앱 버전 1.5.9", "APP_VERSION = '1.5.9'" in store_src)
         check("방장 판별·배지 UI", "function isAdmin(" in store_src and "role-badge--admin" in app_src)
 
         def badge_ctx(standalone=False):
@@ -1971,7 +1971,7 @@ def run():
         sp5.click('#settings-body [data-act="open-guide"]')
         sp5.wait_for_timeout(600)
         check("사용 설명서 열림", sp5.is_visible("#guide-sheet"))
-        check("사용 설명서 상단 버전 v1.5.8", "가족톡 v1.5.8" in sp5.inner_text(".guide-head"),
+        check("사용 설명서 상단 버전 v1.5.9", "가족톡 v1.5.9" in sp5.inner_text(".guide-head"),
               sp5.inner_text(".guide-head").replace("\n", " / "))
         check("안드로이드·아이폰 탭 2개", sp5.eval_on_selector_all(".guide-tab", "els => els.length") == 2,
               sp5.eval_on_selector_all(".guide-tab", "els => els.map(e => e.innerText.trim())"))
@@ -2350,7 +2350,7 @@ def run():
         vp.wait_for_timeout(600)
         head = vp.inner_text(".guide-head")
         guide_txt = vp.inner_text(".guide-steps")
-        check("설명서 버전 v1.5.8", "가족톡 v1.5.8" in head, head.replace("\n", " / "))
+        check("설명서 버전 v1.5.9", "가족톡 v1.5.9" in head, head.replace("\n", " / "))
         check("설명서(안드로이드)에 여행 조건·배민 복사·쿠팡 바로 열기",
               "인원" in guide_txt and "기간" in guide_txt and "이동" in guide_txt and
               "담은 메뉴 전체 복사" in guide_txt and "쿠팡 바로 열기" in guide_txt and "가격 미정" in guide_txt)
@@ -2756,7 +2756,7 @@ def run():
         c17.close()
 
         # =====================================================
-        # 18. v1.5.8 — 배민 함께주문 간편 개편 · 🍽️ 쿠팡이츠 탭
+        # 18. v1.5.8~v1.5.9 — 배민 함께주문 간편 개편 · 🍽️ 쿠팡이츠 링크+캡처
         # =====================================================
         c18 = browser.new_context(viewport=MOBILE, device_scale_factor=2,
                                   locale="ko-KR", timezone_id="Asia/Seoul")
@@ -2889,172 +2889,180 @@ def run():
         check("삭제된 주문판 채팅 카드는 '삭제된 주문판' 안전 표시",
               stale_preview is not None and "삭제된" in stale_preview, stale_preview)
 
-        # --- 18-3. 🍽️ 쿠팡이츠 탭 — 가게·메뉴 상세 ---
+        # --- 18-3. 🍽️ 쿠팡이츠 탭 — 링크 1칸 + 메뉴 캡처 (v1.5.9 · 글자 입력 제로) ---
         v8.click('[data-act="shop-section"][data-id="eats"]')
         v8.wait_for_timeout(450)
-        check("쿠팡이츠 탭 전환", "쿠팡이츠" in v8.inner_text(".shop-hero.is-eats") and
-              v8.is_visible('[data-act="eats-add"]'),
+        check("쿠팡이츠 탭 — 링크·캡처 초간단 카드",
+              "쿠팡이츠" in v8.inner_text(".shop-hero.is-eats") and
+              v8.is_visible("#eats-easy-link") and
+              v8.is_visible('[data-act="eats-pick-photos"]') and
+              v8.is_visible('[data-act="eats-capture-create"]'),
               v8.inner_text(".shop-hero.is-eats").replace("\n", " | "))
         check("쿠팡이츠 열기 링크", v8.get_attribute(".shop-open.is-eats", "href") == "https://www.coupangeats.com/",
               v8.get_attribute(".shop-open.is-eats", "href"))
+        check("옛 6칸 입력 모달(가게명·메뉴·옵션·수량·단가)은 사라짐",
+              v8.locator("#eats-sheet").count() == 0 and
+              v8.locator("#eats-store").count() == 0 and
+              v8.locator('[data-act="eats-add"]').count() == 0)
         seed_stores = v8.locator(".eats-store").count()
         check("시드 쿠팡이츠 가게 카드", seed_stores >= 1, "%d곳" % seed_stores)
+        seed_txt = v8.inner_text(".eats-list") + " " + v8.inner_text(".eats-total")
+        check("예전 메뉴 데이터(메뉴·수량·단가)도 그대로 호환",
+              "치즈버거 세트" in seed_txt and "17,700원" in seed_txt,
+              seed_txt.replace("\n", " | "))
 
-        v8.click('[data-act="eats-add"]')
-        v8.wait_for_timeout(500)
-        check("쿠팡이츠 담기 시트 — 가게·링크·메뉴·옵션·수량·단가·담은 사람",
-              v8.is_visible("#eats-sheet") and v8.is_visible("#eats-store") and v8.is_visible("#eats-url") and
-              v8.is_visible("#eats-menu") and v8.is_visible("#eats-option") and
-              v8.is_visible("#eats-qty") and v8.is_visible("#eats-price") and
-              v8.locator('#eats-body [data-eats-member]').count() >= 2)
-        v8.fill("#eats-store", "교촌치킨 송도점")
-        v8.fill("#eats-url", "coupangeats.com/store/99")
-        v8.fill("#eats-note", "9시까지 주문")
-        v8.fill("#eats-menu", "허니콤보")
-        v8.fill("#eats-option", "순살 · 라지")
-        v8.fill("#eats-qty", "2")
-        v8.fill("#eats-price", "21000")
-        v8.wait_for_timeout(250)
-        check("담기 전 메뉴 합계 미리보기", "42,000원" in v8.inner_text("#eats-total"),
-              v8.inner_text("#eats-total"))
-        v8.click('#eats-body [data-eats-member="m_mom"]')
-        v8.wait_for_timeout(300)
-        v8.fill("#eats-menu", "허니콤보")
-        v8.fill("#eats-option", "순살 · 라지")
-        v8.fill("#eats-qty", "2")
-        v8.fill("#eats-price", "21000")
-        v8.click('[data-act="save-eats-item"]')
-        v8.wait_for_timeout(700)
-        eats1 = v8.evaluate("""() => { const o = FT.coupangEatsList().find(x => x.store === '교촌치킨 송도점');
-                  return o ? {id: o.id, url: o.url, status: o.status, n: FT.coupangEatsItems(o).length,
-                              total: FT.coupangEatsStoreTotal(o),
-                              who: FT.coupangEatsItems(o)[0].memberId,
-                              opt: FT.coupangEatsItems(o)[0].option} : null; }""")
-        check("쿠팡이츠 메뉴 담기 — 링크 보정·단가·수량",
-              eats1 and eats1["url"] == "https://coupangeats.com/store/99" and
-              eats1["total"] == 42000 and eats1["n"] == 1 and eats1["who"] == "m_mom" and
-              eats1["opt"] == "순살 · 라지", eats1)
-        card1 = v8.locator(".eats-store").filter(has_text="교촌치킨 송도점").first
-        card_txt = card1.inner_text()
-        mom_name = v8.evaluate("() => (FT.state.members.find(m => m.id === 'm_mom') || {}).name || ''")
-        check("가게 카드에 메뉴·옵션·단가·담은 사람 표시",
-              "허니콤보" in card_txt and "순살" in card_txt and "21,000원" in card_txt and
-              mom_name in card_txt, card_txt.replace("\n", " | "))
-        check("가게 합계 자동 표시", "42,000원" in card_txt, card_txt.replace("\n", " | "))
-        grand = v8.evaluate("() => FT.coupangEatsTotal()")
-        check("전체 합계에도 반영",
-              ("{:,.0f}원".format(grand)) in v8.inner_text(".eats-total") and grand == 42000 + 17700,
-              [grand, v8.inner_text(".eats-total").replace("\n", " | ")])
-        check("가게 링크 바로 열기", card1.locator('a[href="https://coupangeats.com/store/99"]').count() >= 1)
+        # 18-3a. 링크 1칸만으로 등록 → 가족방에 카드 공유
+        v8.fill("#eats-easy-link", "coupangeats.com/store/77")
+        v8.click('[data-act="eats-capture-create"]')
+        v8.wait_for_timeout(900)
+        link_order = v8.evaluate("""() => { const o = FT.coupangEatsList().find(x => x.url === 'https://coupangeats.com/store/77');
+                  return o ? {id: o.id, url: o.url, photos: FT.coupangEatsPhotos(o).length, room: o.roomId} : null; }""")
+        check("링크만 붙여도 가게 카드 생성 · https:// 자동 보정",
+              link_order and link_order["url"] == "https://coupangeats.com/store/77" and
+              link_order["photos"] == 0 and link_order["room"] == "r_family", link_order)
+        shared_link = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 ·') >= 0);
+                  const m = l[l.length - 1]; return m ? {text: m.text, room: m.roomId} : null; }""")
+        check("'가족방에 공유하고 시작' → 단톡방에 카드+링크 공유",
+              shared_link and "https://coupangeats.com/store/77" in shared_link["text"] and
+              shared_link["room"] == "r_family", shared_link and shared_link["text"].replace("\n", " | "))
+        link_card = v8.locator('.eats-store[data-store="%s"]' % link_order["id"])
+        check("링크 카드에 🍽️ 쿠팡이츠 열기 원탭 버튼",
+              link_card.locator('a[data-act="eats-link-open"][href="https://coupangeats.com/store/77"]').count() == 1 and
+              "쿠팡이츠 열기" in link_card.inner_text(),
+              link_card.inner_text().replace("\n", " | "))
 
-        # 같은 가게에 메뉴 더 담기 → 한 카드로 묶임
-        stores_before = v8.locator(".eats-store").count()
-        v8.click('[data-act="eats-add"]')
-        v8.wait_for_timeout(400)
-        v8.fill("#eats-store", "교촌치킨 송도점")
-        v8.fill("#eats-menu", "레드콤보")
-        v8.fill("#eats-option", "순살")
-        v8.fill("#eats-qty", "1")
-        v8.fill("#eats-price", "19000")
-        v8.click('[data-act="save-eats-item"]')
-        v8.wait_for_timeout(700)
-        merged = v8.evaluate("""() => { const o = FT.coupangEatsList().find(x => x.store === '교촌치킨 송도점');
-                  return {n: FT.coupangEatsItems(o).length, total: FT.coupangEatsStoreTotal(o),
-                          stores: FT.coupangEatsList().filter(x => x.store === '교촌치킨 송도점').length}; }""")
-        check("같은 가게 메뉴는 한 카드로 묶임", merged["n"] == 2 and merged["stores"] == 1,
-              merged)
-        check("메뉴가 늘면 가게 합계도 갱신", merged["total"] == 61000, merged)
+        # 18-3b. 메뉴 캡처 사진만으로 등록 (글자 입력 제로)
+        v8.fill("#eats-easy-link", "")
+        with v8.expect_file_chooser() as fc1:
+            v8.click('[data-act="eats-pick-photos"]')
+        fc1.value.set_files(os.path.join(FIXTURES, "menu_capture1.png"))
+        v8.wait_for_timeout(1500)
+        check("캡처 사진을 고르면 미리보기 썸네일", v8.locator(".eats-easy__thumb").count() == 1,
+              v8.locator(".eats-easy__thumb").count())
+        thumb_src = v8.get_attribute(".eats-easy__thumb img", "src") or ""
+        check("고른 캡처는 줄여서(JPEG) 준비",
+              thumb_src.startswith("data:image/jpeg") and 0 < len(thumb_src) < 400000, len(thumb_src))
+        v8.click('[data-act="eats-capture-create"]')
+        v8.wait_for_timeout(1100)
+        photo_order = v8.evaluate("""() => { const l = FT.coupangEatsList().filter(x => !x.url && FT.coupangEatsPhotos(x).length);
+                  const o = l[l.length - 1];
+                  return o ? {id: o.id, store: o.store, photos: FT.coupangEatsPhotos(o).length,
+                              who: FT.coupangEatsPhotos(o)[0].memberId, label: FT.coupangEatsLabel(o)} : null; }""")
+        check("사진만 올려도 카드 생성 · 올린 사람 기록",
+              photo_order and photo_order["photos"] == 1 and photo_order["who"] == "m_dad" and
+              photo_order["store"] == "", photo_order)
+        check("가게명이 없으면 '쿠팡이츠 가게'로 표시",
+              photo_order and photo_order["label"] == "쿠팡이츠 가게", photo_order)
+        ph_card = v8.locator('.eats-store[data-store="%s"]' % photo_order["id"])
+        ph_txt = ph_card.inner_text().replace("\n", " | ")
+        check("카드에 캡처 갤러리 + 올린 사람 이름",
+              ph_card.locator(".eats-photo img").count() == 1 and "동경" in ph_txt, ph_txt)
+        check("사진 카드에는 '쿠팡이츠 열기' 대신 캡처 안내",
+              ph_card.locator('a[data-act="eats-link-open"]').count() == 0 and
+              "캡처로만" in ph_txt, ph_txt)
+        check("캡처가 가족방 사진 메시지로도 저장(앨범에 모임)",
+              v8.evaluate("""() => FT.state.messages.filter(m => m.type === 'photo' &&
+                  (m.image || '').indexOf('data:image/jpeg') === 0).length""") >= 1)
 
-        # 진행 상태 담김 → 주문완료 → 배달완료 (알림 메시지)
-        eats_card = v8.locator(".eats-store").filter(has_text="교촌치킨 송도점").first
-        eats_card.locator('[data-act="eats-status"][data-status="ordered"]').click()
+        # 18-3c. 캡처 여러 장 + 가족 누구나 같은 카드에 사진 추가 + 크게 보기
+        with v8.expect_file_chooser() as fc2:
+            v8.click('[data-act="eats-pick-photos"]')
+        fc2.value.set_files([os.path.join(FIXTURES, "menu_capture2.png"),
+                             os.path.join(FIXTURES, "menu_capture3.png")])
+        v8.wait_for_timeout(2200)
+        check("여러 장 한 번에 고르기", v8.locator(".eats-easy__thumb").count() == 2,
+              v8.locator(".eats-easy__thumb").count())
+        v8.click('[data-act="eats-capture-create"]')
+        v8.wait_for_timeout(1200)
+        multi = v8.evaluate("""() => { const l = FT.coupangEatsList().filter(x => !x.url && FT.coupangEatsPhotos(x).length >= 2);
+                  return l.length ? {id: l[l.length - 1].id, photos: FT.coupangEatsPhotos(l[l.length - 1]).length} : null; }""")
+        check("캡처 2장이 한 카드에 담김", multi and multi["photos"] == 2, multi)
+        with v8.expect_file_chooser() as fc3:
+            v8.locator('.eats-store[data-store="%s"] [data-act="eats-photo-add"]' % multi["id"]).click()
+        fc3.value.set_files(os.path.join(FIXTURES, "menu_capture1.png"))
+        v8.wait_for_timeout(1800)
+        after_add = v8.evaluate("(id) => FT.coupangEatsPhotos(FT.coupangEatsStore(id)).length", multi["id"])
+        check("'📸 내 메뉴 캡처 추가'로 같은 카드에 사진 보태기", after_add == 3, after_add)
+        mc_card = v8.locator('.eats-store[data-store="%s"]' % multi["id"])
+        check("새로 보탠 캡처에도 올린 사람 이름",
+              mc_card.locator(".eats-photo__who").count() == 3 and "동경" in mc_card.inner_text(),
+              mc_card.locator(".eats-photo__who").count())
+        v8.locator('.eats-store[data-store="%s"] .eats-photo__btn' % multi["id"]).first.click()
         v8.wait_for_timeout(600)
-        st1 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", eats1["id"])
+        light_src = v8.get_attribute("#lightbox-img", "src") or ""
+        check("캡처를 누르면 크게 보기", v8.is_visible("#lightbox") and light_src.startswith("data:image"),
+              light_src[:40])
+        v8.click("#lightbox-close")
+        v8.wait_for_timeout(450)
+
+        # 18-3d. 상태 칩 담김 → 주문완료 → 배달완료
+        mc_card.locator('[data-act="eats-status"][data-status="ordered"]').click()
+        v8.wait_for_timeout(700)
+        st1 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", multi["id"])
         msg1 = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 주문 완료') >= 0);
                   return l.length ? l[l.length - 1].text : ''; }""")
-        check("상태 '주문완료'로 전환 + 단톡방 알림",
-              st1 == "ordered" and "교촌치킨 송도점" in msg1 and "61,000원" in msg1, [st1, msg1])
-        v8.locator(".eats-store").filter(has_text="교촌치킨 송도점").first \
-            .locator('[data-act="eats-status"][data-status="arrived"]').click()
-        v8.wait_for_timeout(600)
-        st2 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", eats1["id"])
+        check("캡처 카드도 '주문완료' 칩 + 가족방 알림",
+              st1 == "ordered" and "쿠팡이츠 가게" in msg1, [st1, msg1])
+        v8.locator('.eats-store[data-store="%s"] [data-act="eats-status"][data-status="arrived"]' % multi["id"]).click()
+        v8.wait_for_timeout(700)
+        st2 = v8.evaluate("(id) => FT.coupangEatsStore(id).status", multi["id"])
         msg2 = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 배달 완료') >= 0);
                   return l.length ? l[l.length - 1].text : ''; }""")
-        check("상태 '배달완료'로 전환 + 단톡방 알림",
-              st2 == "arrived" and "교촌치킨 송도점" in msg2, [st2, msg2])
-        check("상태 칩이 배달완료로 표시",
-              "배달완료" in v8.locator(".eats-state").first.inner_text() or
-              v8.locator(".eats-step.is-on").filter(has_text="배달완료").count() >= 1)
+        check("'배달완료' 칩 + 가족방 알림", st2 == "arrived" and "도착" in msg2, [st2, msg2])
 
-        # 💬 가족방 공유 · 💸 N빵 정산
-        v8.locator('.eats-store [data-act="eats-share"][data-id="%s"]' % eats1["id"]).first.click()
+        # 18-3e. 💸 N빵 정산 (총액만 입력) · 💬 가족방 공유
+        v8.locator('.eats-store[data-store="%s"] [data-act="eats-split"]' % multi["id"]).click()
         v8.wait_for_timeout(600)
-        shared_eats = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('쿠팡이츠 ·') >= 0);
-                  const m = l[l.length - 1]; return m ? {text: m.text, room: m.roomId} : null; }""")
-        check("쿠팡이츠 가족방 공유 — 가게·링크·메뉴",
-              shared_eats and "https://coupangeats.com/store/99" in shared_eats["text"] and
-              "허니콤보" in shared_eats["text"] and shared_eats["room"] == "r_family",
-              shared_eats and shared_eats["text"].replace("\n", " | "))
-
-        v8.locator('.eats-store [data-act="eats-split"][data-id="%s"]' % eats1["id"]).first.click()
-        v8.wait_for_timeout(500)
-        check("쿠팡이츠 '💸 N빵 정산' → 가게 합계로 시트",
-              v8.is_visible("#split-sheet") and v8.input_value("#split-total") == "61000" and
-              "교촌치킨" in v8.input_value("#split-memo"),
+        check("'💸 N빵 정산' → 총액 입력 시트로 연결",
+              v8.is_visible("#split-sheet") and "쿠팡이츠" in v8.input_value("#split-memo"),
               [v8.input_value("#split-total"), v8.input_value("#split-memo")])
+        v8.fill("#split-total", "24000")
+        v8.wait_for_timeout(300)
+        split_sum = v8.inner_text("#split-body .pay-form__sum")
+        check("총액만 넣으면 1인당 금액 자동 계산", "6,000원" in split_sum, split_sum)
         v8.click('#split-sheet [data-close-sheet]')
-        v8.wait_for_timeout(400)
+        v8.wait_for_timeout(450)
+
+        v8.locator('.eats-store[data-store="%s"] [data-act="eats-share"]' % multi["id"]).click()
+        v8.wait_for_timeout(700)
+        shared_photo = v8.evaluate("""() => { const l = FT.state.messages.filter(m => (m.text || '').indexOf('📸 메뉴 캡처') >= 0);
+                  const m = l[l.length - 1]; return m ? {text: m.text, room: m.roomId} : null; }""")
+        check("'💬 가족방 공유'에 캡처 장수까지 표시",
+              shared_photo and "📸 메뉴 캡처 3장" in shared_photo["text"] and shared_photo["room"] == "r_family",
+              shared_photo and shared_photo["text"].replace("\n", " | "))
 
         check("쿠팡이츠 화면 390px 가로 오버플로 0px", overflow(v8)["doc"] <= overflow(v8)["win"],
               overflow(v8))
         v8.wait_for_timeout(2800)   # 토스트가 사라진 뒤 기록
-        v8.locator(".eats-store").filter(has_text="교촌치킨 송도점").first.scroll_into_view_if_needed()
-        v8.wait_for_timeout(400)
-        v8.screenshot(path=os.path.join(SHOTS, "19-v158-coupang-eats.png"))
-
-        # 🗑️ 가게 주문 삭제
-        v8.locator('.eats-store [data-act="eats-del"][data-id="%s"]' % eats1["id"]).first.click()
-        v8.wait_for_timeout(250)
-        v8.locator('.eats-store [data-act="eats-del"][data-id="%s"]' % eats1["id"]).first.click()
-        v8.wait_for_timeout(600)
-        check("가게 주문 삭제(두 번 확인)",
-              v8.evaluate("(id) => FT.coupangEatsStore(id) === null", eats1["id"]) and
-              "교촌치킨 송도점" not in v8.inner_text(".shop-view"))
-
-        # --- 18-3b. 메뉴 수정·개별 삭제 (가게가 비면 카드도 사라짐) ---
-        v8.click('[data-act="eats-add"]')
+        v8.locator('.eats-store[data-store="%s"]' % multi["id"]).scroll_into_view_if_needed()
         v8.wait_for_timeout(500)
-        v8.fill("#eats-store", "피자스쿨 송도점")
-        v8.fill("#eats-menu", "페퍼로니 피자")
-        v8.fill("#eats-option", "L")
-        v8.fill("#eats-qty", "1")
-        v8.fill("#eats-price", "15000")
-        v8.click('[data-act="save-eats-item"]')
-        v8.wait_for_timeout(700)
-        pizza = v8.evaluate("""() => { const o = FT.coupangEatsList().find(x => x.store === '피자스쿨 송도점');
-                  return o ? {id: o.id, itemId: FT.coupangEatsItems(o)[0].id, total: FT.coupangEatsStoreTotal(o)} : null; }""")
-        check("쿠팡이츠 메뉴 한 줄 추가", pizza and pizza["total"] == 15000, pizza)
+        v8.screenshot(path=os.path.join(SHOTS, "32-v159-coupang-eats-capture.png"))
 
-        v8.locator('[data-act="eats-edit"][data-id="%s"]' % pizza["itemId"]).first.click()
-        v8.wait_for_timeout(500)
-        check("메뉴 수정 시트에 기존 값", v8.input_value("#eats-menu") == "페퍼로니 피자" and
-              v8.input_value("#eats-option") == "L" and v8.input_value("#eats-price") == "15000",
-              [v8.input_value("#eats-menu"), v8.input_value("#eats-option"), v8.input_value("#eats-price")])
-        v8.fill("#eats-qty", "2")
-        v8.wait_for_timeout(200)
-        check("수정 중 합계 미리보기", "30,000원" in v8.inner_text("#eats-total"), v8.inner_text("#eats-total"))
-        v8.click('[data-act="save-eats-item"]')
+        # 18-3f. 채팅 + 메뉴에서도 이 초간단 화면으로
+        v8.click('[data-tab="chats"]')
+        v8.wait_for_timeout(450)
+        v8.click('.chat-row[data-id="r_family"]')
         v8.wait_for_timeout(700)
-        pizza2 = v8.evaluate("(id) => FT.coupangEatsStoreTotal(FT.coupangEatsStore(id))", pizza["id"])
-        check("메뉴 수량 수정 → 가게 합계 갱신", pizza2 == 30000, pizza2)
+        v8.click("#btn-plus")
+        v8.wait_for_timeout(450)
+        attach_eats = v8.inner_text("#attach-list")
+        check("+ 메뉴 이름도 '쿠팡이츠 링크·캡처로 담기'",
+              "쿠팡이츠 링크·캡처로 담기" in attach_eats, attach_eats.replace("\n", " / "))
+        v8.click('[data-attach="eats"]')
+        v8.wait_for_timeout(900)
+        check("+ 메뉴 → 쿠팡이츠 초간단 화면으로 바로 연결",
+              v8.is_visible("#eats-easy-link") and v8.inner_text(".appbar__title") == "쇼핑·배달",
+              [v8.inner_text(".appbar__title") if v8.locator(".appbar__title").count() else ""])
 
-        v8.locator('[data-act="eats-item-del"][data-id="%s"]' % pizza["itemId"]).first.click()
-        v8.wait_for_timeout(250)
-        v8.locator('[data-act="eats-item-del"][data-id="%s"]' % pizza["itemId"]).first.click()
-        v8.wait_for_timeout(600)
-        check("메뉴 개별 삭제 → 메뉴가 비면 가게 카드도 사라짐",
-              v8.evaluate("(id) => FT.coupangEatsStore(id) === null", pizza["id"]) and
-              "피자스쿨 송도점" not in v8.inner_text(".shop-view"))
+        # 18-3g. 🗑️ 카드 삭제(두 번 확인)
+        v8.locator('.eats-store[data-store="%s"] [data-act="eats-del"]' % multi["id"]).click()
+        v8.wait_for_timeout(300)
+        v8.locator('.eats-store[data-store="%s"] [data-act="eats-del"]' % multi["id"]).click()
+        v8.wait_for_timeout(700)
+        check("가게 카드 삭제(두 번 확인)",
+              v8.evaluate("(id) => FT.coupangEatsStore(id) === null", multi["id"]))
+        check("삭제한 카드는 목록에서 사라짐",
+              v8.locator('.eats-store[data-store="%s"]' % multi["id"]).count() == 0)
 
         # --- 18-4. 예전 저장값 호환 — coupangEats·link 필드가 없어도 안전 ---
         v8.evaluate("""() => { const k = 'familytalk.state.v1';

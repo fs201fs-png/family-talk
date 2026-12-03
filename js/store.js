@@ -13,7 +13,7 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.5.8';
+  const APP_VERSION = '1.5.9';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -367,8 +367,11 @@ window.FT = (function () {
     (s.coupangEats || []).forEach(function (o) {
       if (!o) return;
       if (!Array.isArray(o.items)) o.items = [];
+      // v1.5.9: 메뉴 캡처 사진 목록 — 예전 카드(사진 없음)에는 빈 배열을 채운다
+      if (!Array.isArray(o.photos)) o.photos = [];
       if (o.status !== 'ordered' && o.status !== 'arrived') o.status = 'in_cart';
       if (typeof o.url !== 'string') o.url = '';
+      if (typeof o.store !== 'string') o.store = '';
     });
     if (!s.travelPrefs || typeof s.travelPrefs !== 'object') s.travelPrefs = { hidden: [], notes: {} };
     if (!Array.isArray(s.travelPrefs.hidden)) s.travelPrefs.hidden = [];
@@ -2116,6 +2119,132 @@ window.FT = (function () {
     return /^https?:\/\/[^\s]+$/i.test(u) ? u.slice(0, 300) : '';
   }
 
+  /* v1.5.9 — 링크 1칸 + 메뉴 캡처 사진 (글자 입력 제로)
+     가게 이름을 적지 않아도 링크나 사진만 있으면 카드를 만들고,
+     사진은 메시지(사진 말풍선)로 저장한 뒤 카드가 그 id를 가리킨다.
+     (가족 문서 하나에 사진을 몰아넣지 않아 Firestore 1MB 한도에 안전하고,
+      앨범·채팅에도 그대로 모인다) */
+  function coupangEatsLabel(order) {
+    if (!order) return '쿠팡이츠 가게';
+    const s = String(order.store || '').trim();
+    if (s) return s;
+    const u = String(order.url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (u) return u.length > 28 ? u.slice(0, 28) + '…' : u;
+    return '쿠팡이츠 가게';
+  }
+
+  function coupangEatsPhotoRefs(order) {
+    if (!order || !Array.isArray(order.photos)) return [];
+    return order.photos.map(function (p) {
+      if (typeof p === 'string') return { id: '', image: p, memberId: '', addedAt: 0 };
+      return {
+        id: (p && p.id) || '',
+        image: (p && p.image) || '',
+        memberId: (p && p.memberId) || '',
+        addedAt: (p && p.addedAt) || 0
+      };
+    });
+  }
+
+  /* 카드에 붙은 캡처 사진을 실제 그림으로 풀어서 돌려준다 (지운 사진은 빠진다) */
+  function coupangEatsPhotos(order) {
+    const out = [];
+    coupangEatsPhotoRefs(order).forEach(function (r) {
+      if (r.image) {
+        out.push({ id: r.id, image: r.image, memberId: r.memberId, addedAt: r.addedAt });
+        return;
+      }
+      if (!r.id) return;
+      const msg = (state.messages || []).find(function (m) { return m.id === r.id; });
+      if (msg && msg.type === 'photo' && msg.image && !msg.deleted) {
+        out.push({
+          id: msg.id, image: msg.image,
+          memberId: r.memberId || msg.senderId, addedAt: r.addedAt || msg.createdAt
+        });
+      }
+    });
+    return out.sort(function (a, b) { return (a.addedAt || 0) - (b.addedAt || 0); });
+  }
+
+  function isCaptureImage(src) {
+    return typeof src === 'string' && /^data:image\//i.test(src);
+  }
+
+  /* 카드에 메뉴 캡처 사진을 더한다 — 가족 누구나 같은 카드에 사진을 보탤 수 있다 */
+  function addCoupangEatsPhotos(storeId, photos) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const order = coupangEatsStore(storeId);
+    if (!order) return { ok: false, error: '가게 카드를 찾을 수 없어요.' };
+    const list = (Array.isArray(photos) ? photos : []).filter(isCaptureImage);
+    if (!list.length) return { ok: false, error: '메뉴 캡처 사진을 골라 주세요.' };
+    const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
+    if (!roomId) return { ok: false, error: '사진을 올릴 가족방이 없어요.' };
+    if (!Array.isArray(order.photos)) order.photos = [];
+    const ids = [];
+    list.forEach(function (dataUrl) {
+      const msg = sendMessage(roomId, { type: 'photo', image: dataUrl, text: '' });
+      if (!msg) return;
+      order.photos.push({ id: msg.id, memberId: id, addedAt: msg.createdAt });
+      ids.push(msg.id);
+    });
+    if (!ids.length) return { ok: false, error: '사진을 올리지 못했어요.' };
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, roomId: roomId, ids: ids, count: ids.length };
+  }
+
+  /* 링크 1칸(+사진)으로 가게 카드를 만들고, 사진·링크를 가족방에 올린다.
+     같은 링크(또는 같은 가게 이름)의 진행 중 카드가 있으면 거기에 붙는다. */
+  function createCoupangEatsCapture(opts) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const rawUrl = String(o.url || '').trim();
+    const url = cleanEatsUrl(rawUrl);
+    if (rawUrl && !url) return { ok: false, error: '쿠팡이츠 링크 형식을 확인해 주세요.' };
+    const photos = (Array.isArray(o.photos) ? o.photos : []).filter(isCaptureImage);
+    if (!url && !photos.length) return { ok: false, error: '가게 링크나 메뉴 캡처 중 하나는 넣어 주세요.' };
+    const store = String(o.store || '').trim().slice(0, 30);
+    let roomId = o.roomId;
+    if (!roomId || !getRoom(roomId)) roomId = familyRoomId();
+    if (photos.length && !roomId) return { ok: false, error: '사진을 올릴 가족방이 없어요.' };
+
+    let order = null;
+    (state.coupangEats || []).forEach(function (s) {
+      if (order || !s || s.status !== 'in_cart') return;
+      if (url && s.url && s.url === url) { order = s; return; }
+      if (store && s.store && s.store === store) { order = s; }
+    });
+    let created = false;
+    if (!order) {
+      order = {
+        id: uid('ce'), store: store, url: url, note: '',
+        roomId: roomId || null, createdBy: id, createdAt: Date.now(), status: 'in_cart',
+        orderedAt: null, arrivedAt: null, items: [], photos: []
+      };
+      state.coupangEats.push(order);
+      created = true;
+    } else {
+      if (url) order.url = url;
+      if (store && !order.store) order.store = store;
+      if (!Array.isArray(order.photos)) order.photos = [];
+    }
+
+    let photoCount = 0;
+    photos.forEach(function (dataUrl) {
+      const msg = sendMessage(roomId, { type: 'photo', image: dataUrl, text: '' });
+      if (!msg) return;
+      order.photos.push({ id: msg.id, memberId: id, addedAt: msg.createdAt });
+      photoCount++;
+    });
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, created: created, roomId: roomId || null, photoCount: photoCount };
+  }
+
   function createCoupangEatsStore(opts) {
     const id = myId();
     if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
@@ -2129,7 +2258,7 @@ window.FT = (function () {
     const order = {
       id: uid('ce'), store: store, url: url, note: String(o.note || '').trim().slice(0, 40),
       roomId: roomId || null, createdBy: id, createdAt: Date.now(), status: 'in_cart',
-      orderedAt: null, arrivedAt: null, items: []
+      orderedAt: null, arrivedAt: null, items: [], photos: []
     };
     state.coupangEats.push(order);
     persist();
@@ -2226,8 +2355,8 @@ window.FT = (function () {
     if (status !== 'in_cart' && status !== 'ordered' && status !== 'arrived') {
       return { ok: false, error: '알 수 없는 상태예요.' };
     }
-    if (status !== 'in_cart' && !coupangEatsItems(order).length) {
-      return { ok: false, error: '메뉴를 하나 이상 담아 주세요.' };
+    if (status !== 'in_cart' && !coupangEatsItems(order).length && !coupangEatsPhotos(order).length) {
+      return { ok: false, error: '메뉴 캡처나 메뉴를 하나 이상 올려 주세요.' };
     }
     order.status = status;
     if (status === 'ordered') order.orderedAt = Date.now();
@@ -2243,7 +2372,8 @@ window.FT = (function () {
       msg = sendMessage(roomId, {
         type: 'text',
         text: (status === 'ordered' ? '🍽️ 쿠팡이츠 주문 완료 · ' : '🛵 쿠팡이츠 배달 완료 · ') +
-          order.store + ' · ' + fmtWon(total) + '원' + (status === 'arrived' ? ' 도착!' : '')
+          coupangEatsLabel(order) + (total > 0 ? ' · ' + fmtWon(total) + '원' : '') +
+          (status === 'arrived' ? ' 도착!' : '')
       });
     }
     persist();
@@ -2259,8 +2389,11 @@ window.FT = (function () {
     const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
     if (!roomId) return { ok: false, error: '공유할 가족방이 없어요.' };
     const items = coupangEatsItems(order);
-    const lines = ['🍽️ 쿠팡이츠 · ' + order.store];
+    const photos = coupangEatsPhotos(order);
+    const label = coupangEatsLabel(order);
+    const lines = ['🍽️ 쿠팡이츠 · ' + label];
     if (order.url) lines.push(order.url);
+    if (photos.length) lines.push('📸 메뉴 캡처 ' + photos.length + '장');
     if (order.note) lines.push('📝 ' + order.note);
     if (items.length) {
       lines.push('');
@@ -2790,6 +2923,11 @@ window.FT = (function () {
     coupangEatsTotal: coupangEatsTotal,
     coupangEatsCounts: coupangEatsCounts,
     coupangEatsMemberTotals: coupangEatsMemberTotals,
+    coupangEatsLabel: coupangEatsLabel,
+    coupangEatsPhotoRefs: coupangEatsPhotoRefs,
+    coupangEatsPhotos: coupangEatsPhotos,
+    addCoupangEatsPhotos: addCoupangEatsPhotos,
+    createCoupangEatsCapture: createCoupangEatsCapture,
     createCoupangEatsStore: createCoupangEatsStore,
     addCoupangEatsItem: addCoupangEatsItem,
     updateCoupangEatsItem: updateCoupangEatsItem,
