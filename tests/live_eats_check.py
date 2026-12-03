@@ -7,6 +7,8 @@
 
 · 실제 가족방(Firestore)에 잠깐 카드·사진을 올려 확인한 뒤, 시작 전 스냅샷으로 되돌립니다.
   (검증용으로 만든 메시지 문서는 통째로 지우고, 가족 문서는 스냅샷 값으로 패치)
+· 입장 코드는 설정값(firebase-config.js)이 아니라 '가족 문서에 지금 적혀 있는 초대코드'를 씁니다.
+  (설정에서 코드를 바꿨거나 FT_CODE 환경변수로 직접 지정할 수 있습니다.)
 · 스크린샷: screenshots/32-live-v159-coupang-eats-photo.png
 """
 import os
@@ -58,12 +60,22 @@ def main():
               const t = await r.text(); const m = t.match(/family-talk-v[0-9]+/); return m ? m[0] : ''; }""")
         check("라이브 서비스 워커 캐시 family-talk-v20", sw_cache == "family-talk-v20", sw_cache)
 
+        # 설정 파일의 코드가 아니라 '가족방에 지금 적혀 있는' 초대코드로 입장한다
+        if not os.environ.get("FT_CODE"):
+            room_code = (page.evaluate("() => FT.state.inviteCode") or "").strip()
+            if room_code:
+                CODE = room_code
+            print("가족방 현재 초대코드 사용(설정값과 %s)" % ("같음" if CODE == cfg["code"] else "다름"),
+                  flush=True)
+
         if db:
             try:
                 snap = lc.snapshot(db, CODE)
                 print("스냅샷: 가족 %s · 메시지 %d개" % (snap["familyId"], len(snap["messages"])), flush=True)
             except Exception as exc:  # noqa: BLE001
                 check("검증 전 가족방 스냅샷", False, exc)
+
+        page.wait_for_timeout(1200)
 
         lc.login(page, CODE, "동경", "아빠")
         page.wait_for_timeout(1200)
