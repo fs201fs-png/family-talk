@@ -2229,10 +2229,12 @@
         '<span class="shop-stat is-arrived">배달 <b>' + c.arrived + '</b></span>' +
         (photoCount ? '<span class="shop-stat is-photo">📸 캡처 <b>' + photoCount + '</b></span>' : '') +
       '</div>' +
-      (list.length
+      (total > 0
         ? '<div class="eats-total"><span>가게 합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
           '<span class="eats-total__sub">' + list.length + '곳 · 메뉴 금액을 넣은 카드만 합산</span></div>'
-        : '') +
+        : (list.length
+          ? '<p class="eats-hint">💡 메뉴 금액은 몰라도 돼요 · 결제한 뒤 <b>💸 N빵 정산</b>에 총액만 넣으면 1인당 금액이 나와요</p>'
+          : '')) +
       (list.length
         ? '<ul class="eats-list">' + list.map(coupangEatsStoreHTML).join('') + '</ul>'
         : '<p class="shop-empty">아직 담은 가게가 없어요.<br>위에 가게 링크를 붙이거나 메뉴 캡처만 올려 보세요.</p>');

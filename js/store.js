@@ -2127,10 +2127,7 @@ window.FT = (function () {
   function coupangEatsLabel(order) {
     if (!order) return '쿠팡이츠 가게';
     const s = String(order.store || '').trim();
-    if (s) return s;
-    const u = String(order.url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-    if (u) return u.length > 28 ? u.slice(0, 28) + '…' : u;
-    return '쿠팡이츠 가게';
+    return s || '쿠팡이츠 가게';
   }
 
   function coupangEatsPhotoRefs(order) {
