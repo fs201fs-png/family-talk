@@ -4757,14 +4757,16 @@
       '<button class="btn btn--primary new-room-go" type="button" data-act="create-room"' + (count ? '' : ' disabled') + '>방 만들기</button>' +
       (FT.hasGroupRoom() ? '' :
         '<button class="btn btn--ghost info-act" type="button" data-act="restore-family-room">🏠 우리 가족 단톡방 복구</button>') +
-      '<div class="new-room-invite">' +
-        '<b>아직 가족톡에 없는 가족은</b>' +
-        '<p>초대코드 <b>' + esc(FT.state.inviteCode) + '</b> 를 알려 주거나 초대 링크를 보내면 바로 들어올 수 있어요.</p>' +
-        '<div class="new-room-invite__acts">' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">초대코드 복사</button>' +
-          '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '초대 링크 공유</button>' +
-        '</div>' +
-      '</div>';
+      (FT.isAdmin()
+        ? '<div class="new-room-invite">' +
+          '<b>아직 가족톡에 없는 가족은</b>' +
+          '<p>초대코드 <b>' + esc(FT.state.inviteCode) + '</b> 를 알려 주거나 초대 링크를 보내면 바로 들어올 수 있어요.</p>' +
+          '<div class="new-room-invite__acts">' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">초대코드 복사</button>' +
+            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '초대 링크 공유</button>' +
+          '</div></div>'
+        : '<div class="new-room-invite"><b>아직 가족톡에 없는 가족은</b>' +
+          '<p>방장에게 초대코드를 받아 들어오게 해 주세요.</p></div>');
     const input = $('#new-room-name');
     if (input){
       input.addEventListener('input', function () { newRoomName = input.value; });
