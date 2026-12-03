@@ -3411,6 +3411,7 @@ def run():
                  return l.length ? l[l.length - 1].text : ''; }""")
         check("배민 '도착완료' 칩 1탭 → 🎉 도착 알림",
               bm2 == "arrived" and "땡초치킨" in bmsg2, [bm2, bmsg2])
+        check("배민 주문판 390px 가로 오버플로 0px", overflow(v10)["doc"] <= overflow(v10)["win"], overflow(v10))
 
         # --- 20-5. 쿠팡이츠 — 1탭 배달 상태 (4단계) ---
         v10.click('[data-act="shop-section"][data-id="eats"]')
