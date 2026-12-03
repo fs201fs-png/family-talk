@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, interactive-widget=resizes-content">
 <title>가족톡 — 우리 가족만의 메신저</title>
 <meta name="description" content="가족 초대코드로만 들어오는 우리 가족 전용 메신저">
 <meta name="theme-color" content="#FEE500">
@@ -164,6 +164,15 @@
 
     <div id="messages" class="messages" aria-live="polite"></div>
 
+    <div id="select-bar" class="select-bar" hidden aria-live="polite">
+      <div class="select-bar__info"><b id="select-count">0개 선택됨</b><span id="select-hint">말풍선을 눌러 고르세요</span></div>
+      <div class="select-bar__btns">
+        <button class="select-btn" type="button" data-sel="all">전체 선택</button>
+        <button class="select-btn is-danger" type="button" data-sel="delete">삭제</button>
+        <button class="select-btn" type="button" data-sel="cancel">취소</button>
+      </div>
+    </div>
+
     <div id="reply-bar" class="reply-bar" hidden>
       <div class="reply-bar__body"><b id="reply-name"></b><span id="reply-text"></span></div>
       <button id="reply-cancel" class="iconbtn iconbtn--sm" type="button" aria-label="답장 취소">✕</button>
@@ -292,6 +301,33 @@
     <div class="sheet__scroll pay-form" id="baemin-body"></div>
   </div>
 
+  <div id="eats-sheet" class="sheet sheet--pay" role="dialog" aria-modal="true" aria-label="쿠팡이츠 메뉴 담기" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2 id="eats-title">🍽️ 쿠팡이츠 메뉴 담기</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll pay-form" id="eats-body"></div>
+  </div>
+
+  <div id="edit-sheet" class="sheet sheet--pay" role="dialog" aria-modal="true" aria-label="메시지 수정" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2 id="edit-title">✏️ 메시지 수정</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll pay-form" id="edit-body"></div>
+  </div>
+
+  <div id="pay-edit-sheet" class="sheet sheet--pay" role="dialog" aria-modal="true" aria-label="페이 내역 수정" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2 id="pay-edit-title">✏️ 페이 내역 수정</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll pay-form" id="pay-edit-body"></div>
+  </div>
+
   <div id="travel-sheet" class="sheet sheet--travel" role="dialog" aria-modal="true" aria-label="여행 코스 상세" hidden>
     <div class="sheet__grab"></div>
     <header class="sheet__header">
@@ -299,6 +335,24 @@
       <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
     </header>
     <div class="sheet__scroll" id="travel-body"></div>
+  </div>
+
+  <div id="guide-sheet" class="sheet sheet--settings" aria-label="사용 설명서" role="dialog" aria-modal="true" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2>📖 사용 설명서</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll" id="guide-body"></div>
+  </div>
+
+  <div id="share-sheet" class="sheet sheet--info" aria-label="공유한 내용 보내기" role="dialog" aria-modal="true" hidden>
+    <div class="sheet__grab"></div>
+    <header class="sheet__header">
+      <h2>📲 어느 방으로 보낼까요?</h2>
+      <button class="iconbtn" type="button" data-close-sheet aria-label="닫기">✕</button>
+    </header>
+    <div class="sheet__scroll" id="share-body"></div>
   </div>
 
   <div id="settings-sheet" class="sheet sheet--settings" aria-label="설정" role="dialog" aria-modal="true" hidden>
@@ -325,6 +379,11 @@
       <button id="lightbox-close" class="iconbtn iconbtn--light" type="button" aria-label="닫기">✕</button>
     </header>
     <img id="lightbox-img" alt="가족 사진">
+    <p id="lightbox-caption" class="lightbox__caption" hidden></p>
+    <div class="lightbox__acts">
+      <button id="lightbox-edit" class="lightbox__btn" type="button">✏️ 메모 수정</button>
+      <button id="lightbox-del" class="lightbox__btn is-danger" type="button">🗑 사진 삭제</button>
+    </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -332,6 +391,7 @@
 
 <script src="js/stickers.js"></script>
 <script src="js/store.js"></script>
+<script src="js/push.js"></script>
 <script src="firebase-config.js"></script>
 <script src="js/app.js"></script>
 </body>

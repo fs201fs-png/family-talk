@@ -30,7 +30,7 @@
   const ROLE_OPTIONS = ['아빠', '엄마', '아들', '딸', '할머니', '할아버지'];
   const CUSTOM_ROLE = '직접 입력';
   // 가족 초대 공유에 쓰는 라이브 주소 (받는 가족이 바로 열 수 있는 주소)
-  const SHARE_URL = 'https://fs201fs-png.github.io/family-talk/';
+  const SHARE_URL = 'https://family-talk.201fs.workers.dev/';
   const SHARE_TITLE = '우리 가족톡 초대';
 
   const el = {};
@@ -38,6 +38,14 @@
   let currentRoomId = null;
   let replyTargetId = null;
   let actionTargetId = null;
+  let selectMode = false;         // 메시지 여러 개 선택 삭제 모드
+  const selectedIds = new Set();
+  let selectConfirming = false;   // 선택 바에서 한 번 더 확인 중인지
+  let editMessageId = null;       // 수정 중인 메시지 id
+  let payEditId = null;           // 수정 중인 페이 기록 id
+  let missionEditId = null;       // 수정 중인 미션 id
+  let baeminEditId = null;        // 정보를 수정 중인 배민 주문판 id
+  let lightboxMsgId = null;       // 크게 보는 사진 메시지 id
   let selectedRole = '아빠';
   let openSheetEl = null;
   let pressTimer = null;
@@ -61,14 +69,21 @@
   let shopSection = 'coupang';
   let shopPrevTab = 'family';
   let shopForm = { id: null, name: '', qty: 1, price: 0, shipping: 'rocket', url: '', note: '', messageId: null };
-  let baeminNewForm = { title: '', store: '', note: '', roomId: null };
+  let baeminNewForm = { title: '', store: '', note: '', when: '', link: '', roomId: null };
   let baeminItemForm = { orderId: null, itemId: null, memberId: null, menu: '', option: '', qty: 1, price: 0 };
   let baeminOpenId = null;
+  let eatsForm = { storeId: null, itemId: null, memberId: null, store: '', url: '', note: '', menu: '', option: '', qty: 1, price: 0 };
   let travelCat = 'all';
   let travelQuery = '';
+  let travelPeople = 'all';      // all | 2 | 3 | 4
+  let travelDuration = 'all';    // all | day | 1n2d | 2n3d
+  let travelMode = 'all';        // all | car | transit
   let travelPrevTab = 'family';
   let travelOpenId = null;
-  let travelForm = { roomId: null, date: '' };
+  let travelForm = { roomId: null, date: '', durationId: 'orig', noteTitle: '', noteMemo: '' };
+  let travelDurationId = 'orig';  // 상세 시트에서 고른 기간 (orig | day | 1n2d | 2n3d | 3n4d)
+  let shareIntake = null;         // 공유 시트로 받은 내용 — '어느 방으로 보낼까요?' 창에 보여 준다
+  let guideTab = 'android';       // 사용 설명서 탭 (android | iphone)
   function FT_ymd(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
@@ -88,6 +103,121 @@
     return '<div class="avatar ' + (cls || '') + '" style="background:' + esc(color) + '">' +
       esc((m.name || '?').slice(0, 1)) + '</div>';
   }
+
+  /* =========================================================
+     ⌨️ 키보드가 올라와도 입력창이 가려지지 않게
+     ---------------------------------------------------------
+     안드로이드 크롬(PWA)은 viewport 의 interactive-widget=resizes-content 로
+     화면 높이가 줄고, 아이폰 사파리는 레이아웃은 그대로 둔 채 visualViewport 만
+     줄어든다. 그래서 visualViewport 높이를 CSS 변수(--ft-vvh)로 넘겨 셸 높이를
+     맞추고, 키보드가 가린 높이(--ft-kb)와 밀린 거리(--ft-vvtop)도 함께 넘긴다.
+     이렇게 하면 상단 채팅 헤더는 그대로 있고 하단 입력창이 키보드 바로 위에 온다.
+     ========================================================= */
+  let viewportOpen = false;
+  let lastViewportHeight = 0;
+
+  function applyViewportSize(height, top) {
+    const root = document.documentElement;
+    const h = Math.max(240, Math.round(Number(height) || 0));
+    const t = Math.max(0, Math.round(Number(top) || 0));
+    const winH = Math.max(window.innerHeight || 0, h + t);
+    const kb = Math.max(0, winH - h - t);
+    const open = kb > 90;                 // 90px 넘게 줄었으면 키보드가 올라온 것으로 본다
+    // 안드로이드(interactive-widget=resizes-content)는 kb 가 0 이어도 높이가 크게 줄어든다
+    const shrank = lastViewportHeight > 0 && (lastViewportHeight - h) > 80;
+    lastViewportHeight = h;
+    root.style.setProperty('--ft-vvh', h + 'px');
+    root.style.setProperty('--ft-vvtop', t + 'px');
+    root.style.setProperty('--ft-kb', kb + 'px');
+    root.classList.toggle('ft-kb', open);
+    const justOpened = open && !viewportOpen;
+    viewportOpen = open;
+    // 키보드가 올라와 화면이 줄면 최신 메시지와 입력창이 함께 보이도록 맨 아래로 맞춘다
+    if ((justOpened || shrank) && currentRoomId && el.chat && !el.chat.hidden) {
+      setTimeout(function () { scrollToBottom(); }, 40);
+    }
+    return { height: h, top: t, kb: kb, open: open };
+  }
+
+  function syncViewport() {
+    const vv = window.visualViewport;
+    if (vv && vv.height) return applyViewportSize(vv.height, vv.offsetTop || 0);
+    return applyViewportSize(window.innerHeight, 0);
+  }
+
+  function setupViewport() {
+    syncViewport();
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', syncViewport);
+      vv.addEventListener('scroll', syncViewport);
+    }
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', function () { setTimeout(syncViewport, 120); });
+    window.addEventListener('pageshow', syncViewport);
+  }
+
+  /* 테스트에서 키보드가 올라온 상황을 흉내 낼 수 있게 열어 둔다 */
+  window.FTViewport = { refresh: syncViewport, apply: applyViewportSize };
+
+  /* =========================================================
+     🗂 마지막으로 보던 화면 기억 (마지막 탭 · 열어 둔 채팅방)
+     ---------------------------------------------------------
+     앱을 다시 열면 '가족' 탭이 아니라 마지막에 보던 화면으로 연다.
+     단, 공유 시트로 들어왔거나 푸시·바로가기로 방이 지정된 경우에는
+     그 화면이 먼저다 (그때는 저장된 화면을 쓰지 않는다).
+     ========================================================= */
+  const LAST_VIEW_KEY = 'familytalk.lastview.v1';
+  const VIEW_TABS = ['family', 'chats', 'pay', 'calendar', 'album', 'shop', 'travel'];
+  let lastSavedViewKey = '';
+  let restoreRoomTimer = null;
+  let shareEntryHold = false;   // 공유 시트로 들어온 직후에는 저장된 마지막 화면을 덮어쓰지 않는다
+
+  function currentFamilyId() {
+    try { return (typeof FT.familyId === 'function' && FT.familyId()) || ''; } catch (e) { return ''; }
+  }
+
+  function readLastView() {
+    let raw = null;
+    try { raw = localStorage.getItem(LAST_VIEW_KEY); } catch (e) { return null; }
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw);
+      return (v && typeof v === 'object') ? v : null;
+    } catch (e) { return null; }
+  }
+
+  /* 이 기기 · 이 가족방에서 마지막으로 보던 화면 (다른 가족방 기록이면 무시) */
+  function lastViewForThisFamily() {
+    const v = readLastView();
+    if (!v) return null;
+    const family = currentFamilyId();
+    if (v.familyId && family && v.familyId !== family) return null;
+    return v;
+  }
+
+  function saveLastView(force) {
+    if (!FT.myId()) return;               // 아직 입장 전이면 저장하지 않는다
+    if (shareEntryHold) return;           // 공유로 들어온 화면 처리 중이면 그대로 둔다
+    const view = {
+      tab: VIEW_TABS.indexOf(currentTab) >= 0 ? currentTab : 'family',
+      roomId: currentRoomId || null,
+      familyId: currentFamilyId(),
+      updatedAt: Date.now()
+    };
+    const key = view.familyId + '|' + view.tab + '|' + (view.roomId || '');
+    if (!force && key === lastSavedViewKey) return;
+    lastSavedViewKey = key;
+    try { localStorage.setItem(LAST_VIEW_KEY, JSON.stringify(view)); } catch (e) {}
+  }
+
+  /* 방장(관리자) 표시 — 누가 가족 관리를 할 수 있는지 한눈에 */
+  function isAdminMember(m) {
+    return !!m && typeof FT.isAdmin === 'function' && FT.isAdmin(m.id);
+  }
+  function adminBadgeHTML(m) {
+    return isAdminMember(m) ? '<span class="role-badge role-badge--admin">👑 방장</span>' : '';
+  }
   function groupAvatarHTML(cls) {
     return '<div class="avatar avatar--group ' + (cls || '') + '">' + ICON.users + '</div>';
   }
@@ -101,6 +231,506 @@
       t.classList.remove('is-on');
       setTimeout(function () { t.hidden = true; }, 200);
     }, 2200);
+  }
+
+  /* =========================================================
+     📲 공유 시트로 받기 (안드로이드 Web Share Target)
+     ---------------------------------------------------------
+     manifest 의 share_target 이 './index.html?share_text=...' 로 열어 주면
+     앱이 내용을 읽어 두었다가 로그인·자동입장이 끝난 뒤 처리한다.
+     · 쿠팡 → 쇼핑·배달(쿠팡) 장바구니 담기 창에 품목명·링크를 채워서 연다
+     · 그 밖(유튜브·인스타·글·링크) → '어느 방으로 보낼까요?' 창에서 방을 고르면 바로 전송
+     ========================================================= */
+  const SHARE_PENDING_KEY = 'familytalk.share.pending.v1';
+  let pendingShare = readShareIntake();
+
+  function readShareIntake() {
+    let params = null;
+    try { params = new URLSearchParams(window.location.search); } catch (e) { params = null; }
+    const title = params ? String(params.get('share_title') || '').trim() : '';
+    const text = params ? String(params.get('share_text') || '').trim() : '';
+    const url = params ? String(params.get('share_url') || '').trim() : '';
+
+    if (!title && !text && !url) {
+      // 로그인 화면에서 새로고침해도 공유받은 내용이 남아 있게
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(SHARE_PENDING_KEY) || 'null');
+        if (saved && (saved.title || saved.text || saved.url)) return saved;
+      } catch (e) {}
+      return null;
+    }
+
+    // 주소창에 남은 공유 파라미터는 지운다 (새로고침해도 다시 뜨지 않게)
+    try {
+      params.delete('share_title');
+      params.delete('share_text');
+      params.delete('share_url');
+      const q = params.toString();
+      history.replaceState(null, '', window.location.pathname + (q ? '?' + q : '') + (window.location.hash || ''));
+    } catch (e) {}
+
+    const share = { title: title, text: text, url: url };
+    try { sessionStorage.setItem(SHARE_PENDING_KEY, JSON.stringify(share)); } catch (e) {}
+    return share;
+  }
+
+  function shareRawText(share) {
+    if (!share) return '';
+    return [share.title, share.text, share.url].filter(function (v) { return !!v; }).join('\n').trim();
+  }
+
+  function isCoupangShare(raw) {
+    return /coupang\.com/i.test(String(raw || ''));
+  }
+
+  /* 공유받은 내용 처리 — enterApp(로그인·자동입장 완료) 뒤에 한 번만 */
+  function handlePendingShare() {
+    const share = pendingShare;
+    if (!share || !FT.myId()) return;
+    pendingShare = null;
+    try { sessionStorage.removeItem(SHARE_PENDING_KEY); } catch (e) {}
+    const raw = shareRawText(share);
+    if (!raw) { shareEntryHold = false; return; }
+    if (isCoupangShare(raw)) openCoupangShare(raw);
+    else openSharePicker(raw);
+    // 공유 내용 처리가 끝나면 평소처럼 마지막 화면을 기억한다 (공유 화면은 저장하지 않음)
+    setTimeout(function () { shareEntryHold = false; }, 900);
+  }
+
+  /* 쿠팡 공유 문구/링크에서 상품명과 쿠팡 주소만 뽑아낸다 */
+  function parseCoupangText(raw) {
+    const text = String(raw == null ? '' : raw);
+    const url = (typeof FT.coupangLink === 'function' ? FT.coupangLink(text) : null) ||
+      (text.match(/https?:\/\/[^\s<>"']+/i) || [])[0] || '';
+    let name = text.replace(/https?:\/\/[^\s<>"']+/gi, ' ');
+    name = name.replace(/쿠팡\s*(을|에서|의)?\s*추천\s*(합니다|해요|드려요|드립니다)?\s*[!！.。~]*/gi, ' ');
+    name = name.replace(/쿠팡\s*(장바구니|링크|공유|앱)\s*(담기|공유|입니다|이에요)?\s*[!！.。~]*/gi, ' ');
+    name = name.replace(/[\[\(【]\s*쿠팡\s*[\]\)】]/gi, ' ');
+    name = name.replace(/쿠팡/gi, ' ');
+    name = name.replace(/^[\s\-–—·,:：|]+/, ' ').replace(/[\s\-–—·,:：|]+$/, ' ');
+    name = name.replace(/\s+/g, ' ').trim();
+    return { name: name.slice(0, 40), url: url };
+  }
+
+  /* 장바구니 담기 창의 품목명·쿠팡 링크 칸을 채운다 */
+  function fillCoupangFields(raw) {
+    const text = String(raw == null ? '' : raw);
+    const looksCoupang = /coupang\.com|쿠팡/i.test(text);
+    const nameEl = $('#shop-name');
+    const urlEl = $('#shop-url');
+    if (!looksCoupang || !nameEl || !urlEl) return { name: false, url: false };
+    const parsed = parseCoupangText(text);
+    if (parsed.url) urlEl.value = parsed.url;
+    if (parsed.name) nameEl.value = parsed.name;
+    readShopInputs();
+    refreshShopTotal();
+    return { name: !!parsed.name, url: !!parsed.url };
+  }
+
+  /* 📋 복사한 내용 채우기 — 아이폰·안드로이드 공통 */
+  async function fillShopFromClipboard() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      toast('이 브라우저는 복사한 내용을 읽을 수 없어요. 입력칸을 길게 눌러 붙여넣어 주세요.');
+      return;
+    }
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      toast('복사한 내용을 읽지 못했어요. 입력칸을 길게 눌러 붙여넣어 주세요.');
+      return;
+    }
+    if (!String(text || '').trim()) {
+      toast('복사한 내용이 비어 있어요. 쿠팡에서 링크를 복사한 뒤 다시 눌러 주세요.');
+      return;
+    }
+    const filled = fillCoupangFields(text);
+    if (filled.name && filled.url) toast('복사한 내용에서 상품명과 쿠팡 링크를 채웠어요');
+    else if (filled.url) toast('쿠팡 링크를 채웠어요 · 상품명은 직접 넣어 주세요');
+    else if (filled.name) toast('상품명을 채웠어요 · 쿠팡 링크는 직접 넣어 주세요');
+    else toast('쿠팡 상품 정보를 찾지 못했어요. 입력칸에 직접 붙여넣어 주세요.');
+  }
+
+  /* 쿠팡 공유 → 쇼핑방(쇼핑·배달)을 열고 담기 창을 띄운다 (그 방이 없으면 쿠팡 화면) */
+  function openCoupangShare(raw) {
+    const parsed = parseCoupangText(raw);
+    const shopRoom = (FT.state.rooms || []).find(function (r) { return /쿠팡|쇼핑/.test(r.name || ''); });
+    shopSection = 'coupang';
+    if (shopRoom) openRoom(shopRoom.id);
+    else openShop('coupang');
+    setTimeout(function () {
+      openShopItemSheet({ name: parsed.name, url: parsed.url });
+      toast('🛒 쿠팡 상품을 담을 준비를 했어요');
+    }, 240);
+  }
+
+  /* 그 밖의 공유 → '어느 방으로 보낼까요?' 창 */
+  function shareRooms() {
+    const rooms = (FT.state.rooms || []).slice();
+    return rooms.sort(function (a, b) {
+      const ga = a.type === 'group' ? 0 : 1;
+      const gb = b.type === 'group' ? 0 : 1;
+      return ga - gb;
+    });
+  }
+
+  function openSharePicker(raw) {
+    shareIntake = { raw: raw };
+    el.shareBody.innerHTML = sharePickerHTML();
+    openSheet(el.shareSheet);
+  }
+
+  function sharePickerHTML() {
+    const raw = (shareIntake && shareIntake.raw) || '';
+    const preview = raw.length > 220 ? raw.slice(0, 220) + '…' : raw;
+    const rows = shareRooms().map(function (room) {
+      return '<li><button class="share-room" type="button" data-share-room="' + room.id + '">' +
+        '<span class="share-room__ico" aria-hidden="true">' + (room.type === 'group' ? '👨‍👩‍👧' : '💬') + '</span>' +
+        '<span class="share-room__body"><b>' + esc(FT.roomTitle(room)) + '</b>' +
+        '<span>' + esc(FT.roomSub(room)) + '</span></span>' +
+        '<span class="share-room__go">보내기</span></button></li>';
+    }).join('');
+    return '<p class="pay-form__label">공유한 내용</p>' +
+      '<div class="share-preview">' + esc(preview) + '</div>' +
+      '<p class="pay-form__label">어느 방으로 보낼까요?</p>' +
+      '<ul class="share-rooms">' + rows + '</ul>' +
+      '<p class="set-note">방을 누르면 바로 전송돼요.</p>';
+  }
+
+  function sendShareToRoom(roomId) {
+    const raw = (shareIntake && shareIntake.raw) || '';
+    const room = FT.getRoom(roomId);
+    if (!room || !raw) { toast('보낼 내용을 찾지 못했어요'); return; }
+    const url = (raw.match(/https?:\/\/[^\s<>"']+/i) || [])[0] || '';
+    shareIntake = null;
+    closeSheets();
+    setTimeout(function () { openRoom(roomId); }, 80);
+    if (url) {
+      const linkInfo = FT.detectLink(url) || { url: url, domain: '', platform: 'web', label: '웹 링크' };
+      const memo = raw.replace(url, ' ').replace(/\s+/g, ' ').trim();
+      FT.sendMessage(roomId, { type: 'link', text: memo, link: linkInfo });
+    } else {
+      FT.sendMessage(roomId, { type: 'text', text: raw });
+    }
+    toast('「' + FT.roomTitle(room) + '」에 보냈어요');
+  }
+
+  /* =========================================================
+     🔔 앱 내 알림 소리 (Web Audio API — 외부 음원 파일 없음)
+     ========================================================= */
+  const SOUND_KEY = 'familytalk.sound.v1';
+  const SOUND_OPTIONS = [
+    { id: 'talk', label: '기본 톡', wave: 'triangle', gain: 0.18,
+      notes: [[880, 0, 0.09], [1174.7, 0.085, 0.12]] },
+    { id: 'bell', label: '맑은 종소리', wave: 'sine', gain: 0.16,
+      notes: [[1318.5, 0, 0.5], [1975.5, 0.02, 0.38]] },
+    { id: 'dingdong', label: '딩동', wave: 'sine', gain: 0.2,
+      notes: [[1568, 0, 0.16], [1046.5, 0.17, 0.3]] },
+    { id: 'soft', label: '부드러운 음', wave: 'sine', gain: 0.2,
+      notes: [[523.3, 0, 0.5], [659.3, 0.05, 0.55]] },
+    { id: 'off', label: '소리 끔(진동만)', wave: 'sine', gain: 0, notes: [] }
+  ];
+  let audioCtx = null;
+  let seenSoundIds = new Set();    // 이미 본(소리를 낼 필요 없는) 남의 메시지 id
+  let soundClockReady = false;
+
+  function soundSetting() {
+    try {
+      const saved = localStorage.getItem(SOUND_KEY);
+      if (saved && SOUND_OPTIONS.some(function (o) { return o.id === saved; })) return saved;
+    } catch (e) {}
+    return 'talk';
+  }
+
+  function soundLabel(id) {
+    const found = SOUND_OPTIONS.find(function (o) { return o.id === id; });
+    return found ? found.label : '기본 톡';
+  }
+
+  function setSoundSetting(id) {
+    if (!SOUND_OPTIONS.some(function (o) { return o.id === id; })) return;
+    try { localStorage.setItem(SOUND_KEY, id); } catch (e) {}
+  }
+
+  function audioContext() {
+    if (audioCtx) return audioCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch (e) { audioCtx = null; }
+    return audioCtx;
+  }
+
+  /* 고른 소리를 짧게 재생한다. 소리 끔이면 아무것도 하지 않는다. */
+  function playSound(id) {
+    const opt = SOUND_OPTIONS.find(function (o) { return o.id === id; }) || SOUND_OPTIONS[0];
+    if (!opt.notes.length) return false;
+    const ctx = audioContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+      const t0 = ctx.currentTime + 0.01;
+      opt.notes.forEach(function (n) {
+        const start = t0 + n[1];
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = opt.wave;
+        osc.frequency.setValueAtTime(n[0], start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(opt.gain || 0.18, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + n[2]);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + n[2] + 0.03);
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function soundChipsHTML() {
+    const on = soundSetting();
+    return SOUND_OPTIONS.map(function (o) {
+      return '<button class="pay-chip' + (o.id === on ? ' is-active' : '') + '" type="button" ' +
+        'data-act="sound" data-sound="' + o.id + '" aria-pressed="' + (o.id === on) + '">' +
+        (o.id === 'off' ? '🔕 ' : '🔔 ') + esc(o.label) + '</button>';
+    }).join('');
+  }
+
+  function markSoundChips(id) {
+    $$('#settings-body [data-sound]').forEach(function (b) {
+      const on = b.getAttribute('data-sound') === id;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  /* 내가 보내지 않은 메시지 중 '아직 못 본 것'만 골라 소리를 낸다.
+     (시간 비교 대신 id 로 보므로, 기기 시각이 달라도 엉키지 않는다) */
+  function resetSoundClock() {
+    const meId = FT.myId();
+    seenSoundIds = new Set();
+    ((FT.state && FT.state.messages) || []).forEach(function (m) {
+      if (m && m.senderId !== meId) seenSoundIds.add(m.id);
+    });
+    soundClockReady = true;
+  }
+
+  function maybePlayMessageSound() {
+    const meId = FT.myId();
+    let fresh = 0;
+    ((FT.state && FT.state.messages) || []).forEach(function (m) {
+      if (!m || m.deleted || m.senderId === meId) return;
+      if (seenSoundIds.has(m.id)) return;
+      seenSoundIds.add(m.id);
+      fresh++;
+    });
+    if (!soundClockReady || !fresh) return;                 // 처음 불러온 지난 대화에는 울리지 않는다
+    if (soundSetting() === 'off') return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    playSound(soundSetting());
+  }
+
+  /* =========================================================
+     📖 사용 설명서 (안드로이드 · 아이폰)
+     ========================================================= */
+  const GUIDE_ANDROID = [
+    ['크롬에서 홈 화면에 추가', [
+      '폰 크롬에서 <b>family-talk.201fs.workers.dev</b> 를 열어요.',
+      '오른쪽 위 <b>⋮</b> → <b>홈 화면에 추가</b> → <b>추가</b> 를 눌러요.',
+      '크롬으로 설치하면 공유 목록에 가족톡이 생기고, 아이콘에 안 읽은 톡 숫자도 보여요.'
+    ]],
+    ['초대코드로 들어가기', [
+      '가족에게 받은 <b>초대코드 6자리</b>와 내 이름을 넣어요.',
+      '한 번 들어가면 다음부터는 앱을 열 때 자동으로 들어가요.'
+    ]],
+    ['유튜브·인스타 보내기', [
+      '유튜브·인스타에서 <b>공유</b> → 목록에서 <b>가족톡</b>을 골라요.',
+      '<b>어느 방으로 보낼까요?</b> 가 뜨면 보낼 방을 눌러요. 누르는 즉시 전송돼요.'
+    ]],
+    ['쿠팡 상품 담기', [
+      '쿠팡에서 상품을 열고 <b>공유</b> → <b>가족톡</b>을 골라요.',
+      '품목명과 쿠팡 링크가 저절로 채워져요. 금액을 넣고 <b>🛒 장바구니에 담기</b>를 눌러요.',
+      '금액을 모르면 비워 둔 채 담아도 되고, 목록에 <b>가격 미정</b>으로 보여요.'
+    ]],
+    ['쿠팡 장바구니에서 바로 열기', [
+      '<b>🛒 쇼핑·배달 → 쿠팡</b>의 품목마다 <b>🛒 쿠팡 바로 열기</b> 버튼이 있어요.',
+      '누르면 그 상품 화면이 바로 열리고, 링크가 없으면 <b>쿠팡에서 찾기</b>로 상품명 검색 결과가 열려요.'
+    ]],
+    ['배민 함께주문 — 링크만 붙여넣기', [
+      '배민 앱에서 가게를 연 뒤 <b>함께주문</b> → <b>링크 복사</b>를 눌러요.',
+      '<b>🛒 쇼핑·배달 → 배민</b> 입력칸에 링크를 붙여넣고 <b>🛵 가족방에 공유하고 시작</b>을 눌러요.',
+      '카드의 <b>🛵 배민 함께주문 열기</b>로 같이 담고, 결제한 뒤 <b>💸 N빵 정산</b>을 누르면 끝이에요.'
+    ]],
+    ['쿠팡이츠 메뉴 담기', [
+      '<b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠 → + 메뉴 담기</b>에서 가게명·메뉴·옵션·수량·단가를 넣어요.',
+      '쿠팡이츠 가게 링크를 붙여넣으면 <b>🍽️ 쿠팡이츠 열기</b> 버튼이 카드에 생겨요.',
+      '<b>담김 → 주문완료 → 배달완료</b> 칩으로 상태를 바꾸고, <b>💬 가족방 공유 · 💸 N빵 정산</b>도 카드에서 바로 해요.'
+    ]],
+    ['여행 가이드북 조건 골라 보기', [
+      '헤더 <b>🧭 여행</b> → 카테고리 아래 <b>👥 인원 · 🗓 기간 · 🚗 이동</b> 칩을 눌러요.',
+      '카드 아래 예상 경비가 고른 인원·이동수단으로 바뀌고, <b>상세 → 예상 견적</b>에서 3인도 1인당 금액이 나와요.'
+    ]],
+    ['메시지 여러 개 지우기 · 내 글 고치기', [
+      '채팅방에서 메시지를 길게 누르거나 오른쪽 위 <b>⋮</b> → <b>☑️ 여러 개 선택 삭제</b>를 눌러요.',
+      '말풍선을 눌러 여러 개를 고르고 <b>삭제</b> → <b>N개 삭제</b>를 한 번 더 누르면 한 번에 지워져요.',
+      '내가 보낸 글은 길게 눌러 <b>✏️ 메시지 수정</b>으로 고칠 수 있고, 고치면 <b>(수정됨)</b> 표시가 붙어요.'
+    ]],
+    ['채팅방 이름 바꾸기 · 방 지우기', [
+      '채팅방 오른쪽 위 <b>⋮</b> → <b>방 이름 바꾸기</b>에 새 이름을 넣고 <b>저장</b>을 눌러요.',
+      '같은 화면 아래 <b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 마지막 남은 방은 지울 수 없어요.'
+    ]],
+    ['페이·캘린더·앨범도 고치고 지우기', [
+      '<b>페이</b> 거래 내역의 <b>✏️</b>로 금액·메모를 고치고 <b>🗑</b>로 지워요. 미션도 진행 중이면 고치고 지울 수 있어요.',
+      '<b>캘린더</b> 일정의 <b>✏️</b>로 제목·날짜·시간·장소를 고치고 <b>✕</b>로 지워요.',
+      '<b>앨범</b>에서 사진을 크게 열면 <b>✏️ 메모 수정</b>과 <b>🗑 사진 삭제</b>, 공유한 파일·링크도 목록에서 지울 수 있어요.'
+    ]],
+    ['여행 기간 바꾸기 · 내 메모', [
+      '여행 코스를 열면 <b>🗓 기간</b> 칩으로 <b>당일 · 1박2일 · 2박3일 · 3박4일</b>을 골라요.',
+      '숙박·식비가 고른 기간으로 다시 계산되고, 왕복 교통비는 그대로예요. 가족톡 공유도 바꾼 기간으로 나가요.',
+      '<b>내 메모</b>에 제목·메모를 남기고 저장해요. 안 가는 코스는 <b>🙈 목록에서 숨기기</b>로 숨기고 숨긴 코스에서 되살려요.'
+    ]],
+    ['배민 주문판에 메뉴 미리 담기', [
+      '<b>🛒 쇼핑·배달 → 배민 → 메뉴 직접 담기</b>로 주문판을 열고, <b>오늘 저녁</b> 같은 희망 시간 칩을 눌러 정해요.',
+      '메뉴명과 옵션만 적고 가격은 비워도 담겨요. 합계는 아는 금액만 더해요.',
+      '<b>📋 담은 메뉴 전체 복사 → 🛵 배민 앱 열기</b> 순서로 누르면 돼요. 카드의 <b>✏️ 정보 수정</b>도 쓸 수 있어요.'
+    ]],
+    ['알림 켜기 · 테스트 알림', [
+      '아래 <b>가족</b> 탭 → <b>🔔 알림 켜기</b> → <b>허용</b> 을 눌러요.',
+      '<b>설정(⚙️)</b> → 가족 알림 → <b>테스트 알림</b> 으로 소리·진동이 우는지 확인해요.'
+    ]],
+    ['앱 내 알림 소리 고르기', [
+      '<b>설정(⚙️)</b> → 가족 알림 → <b>앱 내 알림 소리</b> 에서 5가지 중 하나를 골라요.',
+      '<b>🔊 미리듣기</b> 로 소리를 먼저 들어 볼 수 있어요.',
+      '이 소리는 앱이 열려 있을 때만 울려요. 앱이 꺼져 있을 때 오는 알림은 폰 기본 알림음이 울려요.'
+    ]],
+    ['방장(👑)만 하는 일', [
+      '방장은 설정에서 <b>초대코드 변경</b>, <b>가족 추가·수정·삭제</b> 를 할 수 있어요.',
+      '다른 가족에게는 이 버튼이 보이지 않아요.'
+    ]],
+    ['가족 초대하기', [
+      '가족 탭의 <b>초대 카드 → 공유</b> → 카톡·문자로 보내요.',
+      '받은 사람은 초대코드와 이름만 넣으면 들어와요.'
+    ]]
+  ];
+
+  const GUIDE_IPHONE = [
+    ['사파리에서 홈 화면에 추가', [
+      '사파리에서 <b>family-talk.201fs.workers.dev</b> 를 열어요.',
+      '아래 <b>공유(⬆️)</b> → <b>홈 화면에 추가</b> → <b>추가</b> 를 눌러요.',
+      '아이폰은 꼭 <b>홈 화면 아이콘</b>으로 열어야 알림을 켤 수 있어요.'
+    ]],
+    ['초대코드로 들어가기', [
+      '가족에게 받은 <b>초대코드 6자리</b>와 내 이름을 넣어요.',
+      '한 번 들어가면 다음부터는 앱을 열 때 자동으로 들어가요.'
+    ]],
+    ['쿠팡 상품 담기 (복사한 내용 채우기)', [
+      '쿠팡 앱에서 상품 → <b>공유</b> → <b>링크 복사</b> 를 눌러요.',
+      '가족톡 <b>🛒 쇼핑·배달 → 쿠팡 → + 품목 담기</b> (또는 채팅방 <b>+</b> → 🛒 쿠팡) → <b>📋 복사한 내용 채우기</b>.',
+      '품목명과 쿠팡 링크가 저절로 채워져요. 입력칸을 길게 눌러 <b>붙여넣기</b> 해도 자동으로 나뉘어 들어가요.',
+      '금액을 모르면 비워 둔 채 담아도 되고, 목록에 <b>가격 미정</b>으로 보여요.'
+    ]],
+    ['쿠팡 장바구니에서 바로 열기', [
+      '<b>🛒 쇼핑·배달 → 쿠팡</b>의 품목마다 <b>🛒 쿠팡 바로 열기</b> 버튼이 있어요.',
+      '누르면 그 상품 화면이 바로 열리고, 링크가 없으면 <b>쿠팡에서 찾기</b>로 상품명 검색 결과가 열려요.'
+    ]],
+    ['배민 함께주문 — 링크만 붙여넣기', [
+      '배민 앱에서 가게를 연 뒤 <b>함께주문</b> → <b>링크 복사</b>를 눌러요.',
+      '<b>🛒 쇼핑·배달 → 배민</b> 입력칸에 링크를 붙여넣고 <b>🛵 가족방에 공유하고 시작</b>을 눌러요.',
+      '카드의 <b>🛵 배민 함께주문 열기</b>로 같이 담고, 결제한 뒤 <b>💸 N빵 정산</b>을 누르면 끝이에요.'
+    ]],
+    ['쿠팡이츠 메뉴 담기', [
+      '<b>🛒 쇼핑·배달 → 🍽️ 쿠팡이츠 → + 메뉴 담기</b>에서 가게명·메뉴·옵션·수량·단가를 넣어요.',
+      '쿠팡이츠 가게 링크를 붙여넣으면 <b>🍽️ 쿠팡이츠 열기</b> 버튼이 카드에 생겨요.',
+      '<b>담김 → 주문완료 → 배달완료</b> 칩으로 상태를 바꾸고, <b>💬 가족방 공유 · 💸 N빵 정산</b>도 카드에서 바로 해요.'
+    ]],
+    ['여행 가이드북 조건 골라 보기', [
+      '헤더 <b>🧭 여행</b> → 카테고리 아래 <b>👥 인원 · 🗓 기간 · 🚗 이동</b> 칩을 눌러요.',
+      '카드 아래 예상 경비가 고른 인원·이동수단으로 바뀌고, <b>상세 → 예상 견적</b>에서 3인도 1인당 금액이 나와요.'
+    ]],
+    ['메시지 여러 개 지우기 · 내 글 고치기', [
+      '채팅방에서 메시지를 길게 누르거나 오른쪽 위 <b>⋮</b> → <b>☑️ 여러 개 선택 삭제</b>를 눌러요.',
+      '말풍선을 눌러 여러 개를 고르고 <b>삭제</b> → <b>N개 삭제</b>를 한 번 더 누르면 한 번에 지워져요.',
+      '내가 보낸 글은 길게 눌러 <b>✏️ 메시지 수정</b>으로 고칠 수 있고, 고치면 <b>(수정됨)</b> 표시가 붙어요.'
+    ]],
+    ['채팅방 이름 바꾸기 · 방 지우기', [
+      '채팅방 오른쪽 위 <b>⋮</b> → <b>방 이름 바꾸기</b>에 새 이름을 넣고 <b>저장</b>을 눌러요.',
+      '같은 화면 아래 <b>🗑 채팅방 삭제</b>는 두 번 눌러야 지워져요. 마지막 남은 방은 지울 수 없어요.'
+    ]],
+    ['페이·캘린더·앨범도 고치고 지우기', [
+      '<b>페이</b> 거래 내역의 <b>✏️</b>로 금액·메모를 고치고 <b>🗑</b>로 지워요. 미션도 진행 중이면 고치고 지울 수 있어요.',
+      '<b>캘린더</b> 일정의 <b>✏️</b>로 제목·날짜·시간·장소를 고치고 <b>✕</b>로 지워요.',
+      '<b>앨범</b>에서 사진을 크게 열면 <b>✏️ 메모 수정</b>과 <b>🗑 사진 삭제</b>, 공유한 파일·링크도 목록에서 지울 수 있어요.'
+    ]],
+    ['여행 기간 바꾸기 · 내 메모', [
+      '여행 코스를 열면 <b>🗓 기간</b> 칩으로 <b>당일 · 1박2일 · 2박3일 · 3박4일</b>을 골라요.',
+      '숙박·식비가 고른 기간으로 다시 계산되고, 왕복 교통비는 그대로예요. 가족톡 공유도 바꾼 기간으로 나가요.',
+      '<b>내 메모</b>에 제목·메모를 남기고 저장해요. 안 가는 코스는 <b>🙈 목록에서 숨기기</b>로 숨기고 숨긴 코스에서 되살려요.'
+    ]],
+    ['배민 주문판에 메뉴 미리 담기', [
+      '<b>🛒 쇼핑·배달 → 배민 → 메뉴 직접 담기</b>로 주문판을 열고, <b>오늘 저녁</b> 같은 희망 시간 칩을 눌러 정해요.',
+      '메뉴명과 옵션만 적고 가격은 비워도 담겨요. 합계는 아는 금액만 더해요.',
+      '<b>📋 담은 메뉴 전체 복사 → 🛵 배민 앱 열기</b> 순서로 누르면 돼요. 카드의 <b>✏️ 정보 수정</b>도 쓸 수 있어요.'
+    ]],
+    ['유튜브·인스타 보내기', [
+      '사파리에서 <b>공유(⬆️)</b> → <b>복사</b> → 가족톡 채팅방 입력칸을 길게 눌러 <b>붙여넣기</b>.',
+      '아이폰은 공유 목록에 가족톡이 아직 보이지 않아요.'
+    ]],
+    ['알림 켜기 · 테스트 알림', [
+      '홈 화면 아이콘으로 열고 <b>가족</b> 탭 → <b>🔔 알림 켜기</b> → <b>허용</b>.',
+      '<b>설정(⚙️)</b> → 가족 알림 → <b>테스트 알림</b> 으로 소리·진동을 확인해요.'
+    ]],
+    ['앱 내 알림 소리 고르기', [
+      '<b>설정(⚙️)</b> → 가족 알림 → <b>앱 내 알림 소리</b> 에서 5가지 중 하나를 골라요.',
+      '<b>🔊 미리듣기</b> 로 소리를 먼저 들어 볼 수 있어요.',
+      '이 소리는 앱이 열려 있을 때만 울려요. 앱이 꺼져 있을 때 오는 알림은 폰 기본 알림음이 울려요.'
+    ]],
+    ['방장(👑)만 하는 일', [
+      '방장은 설정에서 <b>초대코드 변경</b>, <b>가족 추가·수정·삭제</b> 를 할 수 있어요.',
+      '다른 가족에게는 이 버튼이 보이지 않아요.'
+    ]],
+    ['안 읽은 톡 숫자', [
+      '홈 화면 아이콘의 안 읽은 톡 숫자는 아이폰 버전에 따라 안 보일 수 있어요.',
+      '그때는 앱 안 <b>채팅</b> 탭의 숫자를 봐 주세요.'
+    ]]
+  ];
+
+  function openGuide() {
+    guideTab = (window.FTPush && FTPush.isIOS && FTPush.isIOS()) ? 'iphone' : 'android';
+    el.guideBody.innerHTML = guideHTML();
+    openSheet(el.guideSheet);
+  }
+
+  function renderGuide() {
+    if (!el.guideBody) return;
+    el.guideBody.innerHTML = guideHTML();
+    try { el.guideBody.scrollTop = 0; } catch (e) {}
+  }
+
+  function guideHTML() {
+    const version = (FT && FT.APP_VERSION) || '1.5.8';
+    const tab = function (id, label) {
+      const on = guideTab === id;
+      return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
+        'data-guide="' + id + '" aria-selected="' + on + '">' + label + '</button>';
+    };
+    const steps = guideTab === 'iphone' ? GUIDE_IPHONE : GUIDE_ANDROID;
+    return '<div class="guide-head"><b>가족톡 v' + esc(String(version)) + '</b>' +
+        '<span>처음 쓰는 가족에게 이 화면을 그대로 보여 주세요</span></div>' +
+      '<div class="guide-tabs" role="tablist" aria-label="휴대폰 종류">' +
+        tab('android', '🤖 안드로이드') + tab('iphone', '🍎 아이폰') + '</div>' +
+      '<ol class="guide-steps">' +
+        steps.map(function (s, i) {
+          return '<li class="guide-step"><b>' + (i + 1) + '. ' + esc(s[0]) + '</b>' +
+            s[1].map(function (line) { return '<p>' + line + '</p>'; }).join('') +
+            '</li>';
+        }).join('') +
+      '</ol>' +
+      '<p class="set-note">막히면 가족 중 잘 아는 사람에게 이 화면을 보여 주세요.</p>';
   }
 
   /* ---------------- 로그인 ---------------- */
@@ -140,20 +770,52 @@
     const result = FT.joinFamily(code, name, role);
     if (!result.ok) { loginError(result.error); return; }
     el.codeInput.blur(); el.nameInput.blur();
-    enterApp();
+    enterApp({ restore: false });
+    scheduleBadgeSync();
     toast(result.member.role + ' ' + result.member.name + '님, 어서 오세요!');
   }
 
-  function enterApp() {
+  /* opts.restore=false — 방금 직접 로그인한 경우(초대코드 입력)에는 저장된 마지막 화면을 열지 않는다.
+     마지막 화면 복원은 앱을 다시 열어 자동 입장할 때만이다. */
+  function enterApp(opts) {
+    const restore = !(opts && opts.restore === false);
     el.login.hidden = true;
     el.main.hidden = false;
-    currentTab = 'family';
+
+    // 푸시·바로가기(?room=)로 방이 지정됐는지, 공유 시트로 들어왔는지 먼저 본다.
+    // 이런 경우에는 저장된 마지막 화면 대신 지정된 화면을 연다.
+    let forcedRoomId = null;
+    try { forcedRoomId = new URLSearchParams(window.location.search).get('room'); } catch (e) { forcedRoomId = null; }
+    if (forcedRoomId && !FT.getRoom(forcedRoomId)) forcedRoomId = null;
+
+    const last = (!restore || forcedRoomId || pendingShare) ? null : lastViewForThisFamily();
+    if (pendingShare) shareEntryHold = true;
+    const savedTab = last && VIEW_TABS.indexOf(last.tab) >= 0 ? last.tab : null;
+    const savedRoomId = last && last.roomId && FT.getRoom(last.roomId) ? last.roomId : null;
+
+    currentTab = savedTab || 'family';
     renderAll();
-    // PWA 바로가기(?room=...)로 들어온 경우 해당 대화방을 바로 연다
-    try {
-      const roomId = new URLSearchParams(window.location.search).get('room');
-      if (roomId && FT.getRoom(roomId)) setTimeout(function () { openRoom(roomId); }, 120);
-    } catch (e) {}
+    syncPushContext();
+    scheduleBadgeSync();
+
+    if (forcedRoomId) {
+      // PWA 바로가기·푸시 알림(?room=...)로 들어온 경우 해당 대화방을 바로 연다
+      setTimeout(function () { openRoom(forcedRoomId); }, 120);
+    } else if (pendingShare) {
+      // 공유 시트로 들어온 내용이 있으면 잠깐 뒤 처리한다 (로그인 뒤 한 번만)
+      setTimeout(handlePendingShare, 300);
+    } else if (savedRoomId) {
+      // 마지막으로 보던 채팅방으로 — 키보드는 올리지 않고 대화만 보여 준다
+      restoreRoomTimer = setTimeout(function () {
+        restoreRoomTimer = null;
+        if (!currentRoomId) openRoom(savedRoomId, { focus: false });
+      }, 160);
+    }
+    // 저장해 둔 방으로 여는 중이면 그 방이 열릴 때(openRoom) 저장된다
+    if (!savedRoomId) saveLastView();
+
+    // 지난 대화에는 소리를 내지 않도록 기준 시각을 잡아 둔다
+    resetSoundClock();
   }
 
   function showLogin() {
@@ -179,17 +841,21 @@
     const shareCount = FT.linksOf().length + FT.filesOf().length;
     const shopCount = FT.shoppingCounts();
     const openOrders = FT.baeminList().filter(function (o) { return o.status === 'open'; }).length;
+    const eatsCounts = FT.coupangEatsCounts();
+    const eatsOpen = eatsCounts.cart + eatsCounts.ordered;
     let title = '가족', sub = FT.state.familyName + ' · ' + count + '명';
     if (currentTab === 'chats') { title = '채팅'; sub = '가족과 나누는 대화'; }
-    if (currentTab === 'pay') { title = '페이'; sub = '가족 용돈 · 정산 기록'; }
+    if (currentTab === 'pay') { title = '페이'; sub = '가족 용돈 · 정산'; }
     if (currentTab === 'calendar') {
       const up = FT.upcomingEvents(FT.ymd(new Date()), 99).length;
-      title = '캘린더'; sub = '다가오는 가족 일정 ' + up + '개';
+      title = '캘린더'; sub = '가족 일정 ' + up + '개';
     }
     if (currentTab === 'album') { title = '앨범'; sub = '사진 ' + photoCount + '장 · 링크·파일 ' + shareCount + '개'; }
     if (currentTab === 'shop') {
-      title = '쿠팡·배민';
-      sub = '담김 ' + shopCount.cart + ' · 주문 중 ' + shopCount.ordered + ' · 배민 주문판 ' + openOrders + '개';
+      const eats = FT.coupangEatsCounts();
+      title = '쇼핑·배달';
+      sub = '쿠팡 ' + (shopCount.cart + shopCount.ordered) + ' · 배민 ' + openOrders +
+        ' · 쿠팡이츠 ' + (eats.cart + eats.ordered);
     }
     if (currentTab === 'travel') {
       const tc = FT.travelCourses();
@@ -213,10 +879,10 @@
       action = '<button class="iconbtn" type="button" data-act="go-family" aria-label="가족 목록">' + ICON.users + '</button>';
     }
     const shopBtn = currentTab === 'shop' ? '' :
-      '<button class="shopbtn" type="button" data-act="open-shop" aria-label="쿠팡·배민 바로가기" ' +
-        'title="담긴 품목 ' + shopCount.cart + ' · 진행 중 주문 ' + shopCount.ordered + '">' +
+      '<button class="shopbtn" type="button" data-act="open-shop" aria-label="쇼핑·배달 바로가기" ' +
+        'title="쿠팡·배민·쿠팡이츠 · 담긴 품목 ' + shopCount.cart + ' · 진행 중 주문 ' + shopCount.ordered + ' · 쿠팡이츠 ' + eatsOpen + '">' +
         '<span class="shopbtn__emoji" aria-hidden="true">🛒</span>' +
-        '<span class="shopbtn__label">쿠팡·배민</span>' +
+        '<span class="shopbtn__label">쇼핑·배달</span>' +
         '<i class="shopbtn__badge">' + shopCount.cart + '/' + shopCount.ordered + '</i></button>';
     const travelBtn = currentTab === 'travel' ? '' :
       '<button class="travelbtn" type="button" data-act="open-travel-view" aria-label="여행 가이드북 바로가기" ' +
@@ -245,6 +911,7 @@
     });
     const chatTab = $('.tab[data-tab="chats"]', el.tabbar);
     chatTab.classList.toggle('has-unread', FT.totalUnread() > 0);
+    saveLastView();   // 탭을 바꾸거나 방을 열고 닫을 때마다 '마지막 화면'을 기억한다
   }
 
   function familyHTML() {
@@ -254,7 +921,7 @@
     const rows = others.map(function (m) {
       return '<li class="member">' + avatarHTML(m) +
         '<div class="member__body"><div class="member__top"><span class="member__name">' + esc(m.name) + '</span>' +
-        '<span class="role-badge">' + esc(m.role) + '</span></div>' +
+        '<span class="role-badge">' + esc(m.role) + '</span>' + adminBadgeHTML(m) + '</div>' +
         '<button class="member__status" data-act="view-status" data-id="' + m.id + '" style="text-align:left;border:0;background:none;padding:0;cursor:pointer">' + esc(m.status || '상태메시지 없음') + '</button></div>' +
         '<button class="chat-open" type="button" data-act="open-direct" data-id="' + m.id + '">' +
         ICON.chat + '1:1 대화</button></li>';
@@ -263,20 +930,24 @@
     return '<div class="family-view">' +
       '<section class="me-card">' + avatarHTML(me, 'avatar--lg') +
         '<div class="me-card__info"><div class="me-card__name">' + esc(me.name) +
-          '<span class="role-badge">' + esc(me.role) + '</span><span class="role-badge role-badge--me">나</span></div>' +
+          '<span class="role-badge">' + esc(me.role) + '</span>' + adminBadgeHTML(me) +
+          '<span class="role-badge role-badge--me">나</span></div>' +
           '<p class="me-card__status">' + esc(me.status || '상태메시지를 남겨보세요') + '</p></div>' +
       '</section>' +
       '<h3 class="section-title">우리 가족 <span>' + FT.state.members.length + '명</span></h3>' +
       '<ul class="member-list">' + rows + '</ul>' +
-      '<section class="invite-card">' +
-        '<div class="invite-card__head">' + ICON.key + ' 가족 초대코드</div>' +
-        '<div class="invite-card__code"><b>' + esc(FT.state.inviteCode) + '</b>' +
-          '<div class="invite-card__actions">' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
-            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
-          '</div></div>' +
-        '<p class="invite-card__help">이 코드를 아는 우리 가족만 들어올 수 있어요. 설정에서 언제든 바꿀 수 있습니다.</p>' +
-      '</section>' +
+      (pushCardHTML()) +
+      (FT.isAdmin()
+        ? '<section class="invite-card">' +
+          '<div class="invite-card__head">' + ICON.key + ' 가족 초대코드</div>' +
+          '<div class="invite-card__code"><b>' + esc(FT.state.inviteCode) + '</b>' +
+            '<div class="invite-card__actions">' +
+              '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
+              '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
+            '</div></div>' +
+          '<p class="invite-card__help">방장만 볼 수 있는 코드예요. 이 코드를 아는 우리 가족만 들어올 수 있고, 설정에서 언제든 바꿀 수 있습니다.</p>' +
+          '</section>'
+        : '') +
       '</div>';
   }
 
@@ -352,13 +1023,14 @@
     const sender = memberById(m.senderId);
     const when = FT.fmtShortDate(m.createdAt).slice(5) + ' ' + FT.fmtTime(m.createdAt);
     const who = sender ? sender.name : '가족';
+    const del = '<button class="share-del" type="button" data-act="del-share" data-id="' + m.id + '" aria-label="목록에서 삭제">🗑</button>';
     if (kind === 'link') {
       const l = m.link || {};
-      return '<li><a class="share-row" href="' + esc(l.url || '#') + '" target="_blank" rel="noopener noreferrer">' +
+      return '<li class="share-line"><a class="share-row" href="' + esc(l.url || '#') + '" target="_blank" rel="noopener noreferrer">' +
         '<span class="share-row__badge is-' + esc(l.platform || 'web') + '">' + esc(l.label || '웹 링크') + '</span>' +
         '<span class="share-row__body"><b>' + esc(m.text || l.domain || '공유한 링크') + '</b>' +
         '<em>' + esc(l.domain || '') + ' · ' + esc(who) + ' · ' + esc(when) + '</em></span>' +
-        '<span class="share-row__ico">' + ICON.link + '</span></a></li>';
+        '<span class="share-row__ico">' + ICON.link + '</span></a>' + del + '</li>';
     }
     const f = m.file || {};
     const ext = ((f.name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 5);
@@ -368,12 +1040,12 @@
       '<span class="share-row__ico">' + ICON.download + '</span>';
     if (!m.fileData) {
       if (f.chunked) {
-        return '<li><button type="button" class="share-row" data-file-id="' + esc(m.id) + '" data-file-name="' +
-          esc(f.name || 'family-file') + '" data-file-size="' + (Number(f.size) || 0) + '">' + inner + '</button></li>';
+        return '<li class="share-line"><button type="button" class="share-row" data-file-id="' + esc(m.id) + '" data-file-name="' +
+          esc(f.name || 'family-file') + '" data-file-size="' + (Number(f.size) || 0) + '">' + inner + '</button>' + del + '</li>';
       }
-      return '<li><div class="share-row is-void">' + inner + '</div></li>';
+      return '<li class="share-line"><div class="share-row is-void">' + inner + '</div>' + del + '</li>';
     }
-    return '<li><a class="share-row" href="' + esc(m.fileData) + '" download="' + esc(f.name || 'family-file') + '">' + inner + '</a></li>';
+    return '<li class="share-line"><a class="share-row" href="' + esc(m.fileData) + '" download="' + esc(f.name || 'family-file') + '">' + inner + '</a>' + del + '</li>';
   }
 
   function shareListHTML(list, kind, heading) {
@@ -495,10 +1167,66 @@
       ? '<span class="pay-item__amount is-zero">—</span>'
       : '<span class="pay-item__amount ' + (amount > 0 ? 'is-plus' : 'is-minus') + '">' +
         (amount > 0 ? '+' : '-') + FT.fmtWon(Math.abs(amount)) + '원</span>';
+    const acts = '<div class="pay-item__acts">' +
+      '<button class="mini-act" type="button" data-act="pay-edit" data-id="' + e.id + '" aria-label="수정">✏️</button>' +
+      '<button class="mini-act is-del" type="button" data-act="pay-del" data-id="' + e.id + '" aria-label="삭제">🗑</button>' +
+      '</div>';
     return '<li class="pay-item"><span class="pay-item__ico">' + emoji + '</span>' +
       '<div class="pay-item__body"><b>' + esc(title) + '</b><p>' +
-        esc(e.memo || '') + (detail ? ' · ' + esc(detail) : '') + ' · ' + esc(when) + '</p></div>' +
-      amountHTML + '</li>';
+        esc(e.memo || '') + (detail ? ' · ' + esc(detail) : '') + ' · ' + esc(when) +
+        (e.kind === 'mission' && e.missionId ? ' · <button class="mini-link" type="button" data-act="open-mission">미션에서</button>' : '') + '</p></div>' +
+      amountHTML + acts + '</li>';
+  }
+
+  /* ---------------- 페이 기록 수정 시트 ---------------- */
+  function openPayEditSheet(entryId) {
+    const entry = FT.payEntry(entryId);
+    if (!entry) { toast('내역을 찾을 수 없어요'); return; }
+    payEditId = entryId;
+    $('#pay-edit-title').textContent = entry.kind === 'split' ? '✏️ N빵 정산 수정'
+      : entry.kind === 'mission' ? '✏️ 미션 보상 수정' : '✏️ 용돈 기록 수정';
+    el.payedBody.innerHTML = payEditSheetHTML(entry);
+    openSheet(el.payedSheet);
+  }
+  function payEditSheetHTML(entry) {
+    if (entry.kind === 'split') {
+      const parts = entry.participants || [];
+      return '<p class="pay-form__note" style="margin-top:0">총액과 메모를 고치면 참여 가족 ' + parts.length +
+          '명의 금액이 다시 나뉘어요. 이미 ‘정산 완료’한 사람은 그대로예요.</p>' +
+        '<div class="pay-form__group">' +
+          '<p class="pay-form__label">총액</p>' +
+          '<input id="pay-edit-amount" class="pay-input" type="number" min="100" step="100" inputmode="numeric" value="' +
+            (entry.total || '') + '" aria-label="정산 총액">' +
+          '<p class="pay-form__label">메모</p>' +
+          '<input id="pay-edit-memo" class="pay-input" type="text" maxlength="60" value="' + esc(entry.memo || '') + '" aria-label="메모">' +
+        '</div>' +
+        '<p class="pay-form__sum">1인당 <b id="pay-edit-sum">' + FT.fmtWon(Math.round((entry.total || 0) / Math.max(1, parts.length))) + '원</b></p>' +
+        '<button class="btn btn--primary pay-submit" type="button" data-act="save-pay-edit">저장</button>';
+    }
+    return '<p class="pay-form__note" style="margin-top:0">금액과 메모를 고칠 수 있어요. 채팅방 카드에도 같이 반영돼요.</p>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">금액</p>' +
+        '<input id="pay-edit-amount" class="pay-input" type="number" min="100" step="100" inputmode="numeric" value="' +
+          (entry.amount || '') + '" aria-label="금액">' +
+        '<p class="pay-form__label">메모</p>' +
+        '<input id="pay-edit-memo" class="pay-input" type="text" maxlength="60" value="' + esc(entry.memo || '') + '" aria-label="메모">' +
+      '</div>' +
+      '<button class="btn btn--primary pay-submit" type="button" data-act="save-pay-edit">저장</button>';
+  }
+  function submitPayEdit() {
+    if (!payEditId) return;
+    const amountEl = $('#pay-edit-amount');
+    const memoEl = $('#pay-edit-memo');
+    const entry = FT.payEntry(payEditId);
+    if (!entry) { closeSheets(); return; }
+    const patch = { memo: memoEl ? memoEl.value : entry.memo };
+    if (amountEl) patch[entry.kind === 'split' ? 'total' : 'amount'] = amountEl.value;
+    const res = entry.kind === 'split' ? FT.updateSplit(payEditId, patch) : FT.updatePayEntry(payEditId, patch);
+    if (!res.ok) { toast(res.error); return; }
+    closeSheets();
+    toast('페이 내역을 고쳤어요');
+    if (currentTab === 'pay') renderView();
+    if (currentRoomId) renderMessages(false);
   }
 
   /* ---------------- 페이 시트 ---------------- */
@@ -591,6 +1319,7 @@
   }
 
   function openMissionSheet() {
+    missionEditId = null;
     el.missionBody.innerHTML = missionSheetHTML();
     openSheet(el.missionSheet);
   }
@@ -602,10 +1331,16 @@
     const row = function (m) {
       const who = memberById(m.assigneeId);
       const by = memberById(m.createdBy);
-      return '<li class="mission-row' + (m.status === 'done' ? ' is-done' : '') + '">' +
+      return '<li class="mission-row' + (m.status === 'done' ? ' is-done' : '') + ' data-id="' + m.id + '">' +
         '<div class="mission-row__body"><b>' + esc(m.title) + '</b>' +
         '<p>' + esc(who ? who.name : '가족') + ' · ' + FT.fmtWon(m.reward) + '원' +
-          (by ? ' · ' + esc(by.name) + ' 등록' : '') + '</p></div>' +
+          (by ? ' · ' + esc(by.name) + ' 등록' : '') + '</p>' +
+        (m.status === 'done' ? '' :
+          '<div class="row-acts">' +
+            '<button class="mini-act" type="button" data-act="mission-edit" data-id="' + m.id + '" aria-label="미션 수정">✏️</button>' +
+            '<button class="mini-act is-del" type="button" data-act="mission-del" data-id="' + m.id + '" aria-label="미션 삭제">🗑</button>' +
+          '</div>') +
+        '</div>' +
         (m.status === 'done'
           ? '<span class="mission-row__done">지급 완료 ✓</span>'
           : '<button class="btn btn--primary btn--sm" type="button" data-act="done-mission" data-id="' + m.id + '">완료 → 지급</button>') +
@@ -615,6 +1350,7 @@
       return '<button class="pay-chip pay-chip--person' + (missionForm.assigneeId === m.id ? ' is-active' : '') + '" type="button" ' +
         'data-pick="assignee" data-id="' + m.id + '">' + avatarHTML(m, 'avatar--xs') + '<span>' + esc(m.name) + '</span></button>';
     }).join('');
+    const editing = !!missionEditId;
 
     return '<div class="pay-form__group">' +
         '<p class="pay-form__label">진행 중인 미션 <span>' + open.length + '개</span></p>' +
@@ -622,7 +1358,7 @@
           : '<p class="pay-form__note">진행 중인 미션이 없어요. 아래에서 등록해 보세요.</p>') +
       '</div>' +
       '<div class="pay-form__group">' +
-        '<p class="pay-form__label">새 미션 등록</p>' +
+        '<p class="pay-form__label">' + (editing ? '미션 수정' : '새 미션 등록') + '</p>' +
         '<input id="mission-title" class="pay-input" type="text" maxlength="30" value="' + esc(missionForm.title) + '" ' +
           'placeholder="예: 설거지 / 분리수거 / 숙제 완료" aria-label="미션 이름">' +
         '<div class="pay-chips" style="margin-top:8px">' + [1000, 2000, 3000, 5000].map(function (v) {
@@ -631,7 +1367,9 @@
         '<input id="mission-reward" class="pay-input" type="number" min="100" step="100" inputmode="numeric" ' +
           'value="' + (missionForm.reward || '') + '" placeholder="보상 금액 (원)" aria-label="미션 보상">' +
         '<p class="pay-form__label" style="margin-top:12px">담당 가족</p><div class="pay-chips">' + picks + '</div>' +
-        '<button class="btn btn--primary pay-submit" type="button" data-act="add-mission">미션 등록</button>' +
+        '<button class="btn btn--primary pay-submit" type="button" data-act="add-mission">' +
+          (editing ? '수정 저장' : '미션 등록') + '</button>' +
+        (editing ? '<button class="btn btn--ghost pay-submit" type="button" data-act="mission-cancel-edit">수정 취소</button>' : '') +
       '</div>' +
       (done.length ? '<div class="pay-form__group"><p class="pay-form__label">최근 지급</p>' +
         '<ul class="mission-list">' + done.map(row).join('') + '</ul></div>' : '');
@@ -646,15 +1384,18 @@
 
   function submitMission() {
     readMissionInputs();
-    const res = FT.addMission({
+    const payload = {
       title: missionForm.title,
       reward: missionForm.reward,
       assigneeId: missionForm.assigneeId || (FT.state.members.find(function (m) { return m.id !== FT.myId(); }) || {}).id
-    });
+    };
+    const res = missionEditId ? FT.updateMission(missionEditId, payload) : FT.addMission(payload);
     if (!res.ok) { toast(res.error); return; }
+    const edited = !!missionEditId;
+    missionEditId = null;
     missionForm = { assigneeId: null, reward: 0, title: '' };
     el.missionBody.innerHTML = missionSheetHTML();
-    toast('미션을 등록했어요. 완료하면 바로 지급돼요');
+    toast(edited ? '미션을 고쳤어요' : '미션을 등록했어요. 완료하면 바로 지급돼요');
     if (currentTab === 'pay') renderView();
   }
 
@@ -786,7 +1527,7 @@
     closeSheets();
     toast('송금 계좌를 저장했어요');
     if (currentTab === 'pay') renderView();
-    if (openSheetEl === el.settingsSheet) el.settingsBody.innerHTML = settingsHTML();
+    refreshSettings();
   }
 
   /* ---------------- 봉투 카드 ---------------- */
@@ -965,7 +1706,9 @@
       '<button class="action-item" type="button" data-attach="coupang">' +
         '<span class="action-emoji">🛒</span>쿠팡 장바구니 담기</button>' +
       '<button class="action-item" type="button" data-attach="baemin">' +
-        '<span class="action-emoji">🛵</span>배민 공동 주문 열기</button>' +
+        '<span class="action-emoji">🛵</span>배민 함께주문 열기</button>' +
+      '<button class="action-item" type="button" data-attach="eats">' +
+        '<span class="action-emoji">🍽️</span>쿠팡이츠 메뉴 담기</button>' +
       '<button class="action-item" type="button" data-attach="schedule">' +
         '<svg viewBox="0 0 24 24" class="ico"><rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2"/><path d="M3.4 9.8h17.2M8.2 3.4v3.2M15.8 3.4v3.2"/></svg>📅 일정 만들기</button>' +
       '<button class="action-item" type="button" data-attach="info">' + ICON.chat + '대화 정보</button>';
@@ -1040,6 +1783,7 @@
         '<p>' + (e.place ? '📍 ' + esc(e.place) : '가족 일정') + (who ? ' · ' + esc(who.name) : '') + '</p></div>' +
       '<div class="cal-item__acts">' +
         '<a class="cal-gcal" href="' + esc(gcalLink(e)) + '" target="_blank" rel="noopener noreferrer" aria-label="구글 캘린더로 내보내기">G</a>' +
+        '<button class="cal-del cal-edit" type="button" data-act="cal-edit" data-id="' + e.id + '" aria-label="일정 수정">✏️</button>' +
         '<button class="cal-del" type="button" data-act="del-schedule" data-id="' + e.id + '" aria-label="일정 삭제">✕</button>' +
       '</div></li>';
   }
@@ -1067,14 +1811,16 @@
 
   function openScheduleSheet(opts) {
     const o = opts || {};
+    const editing = o.id ? (FT.state.calendarEvents || []).find(function (e) { return e.id === o.id; }) : null;
     scheduleForm = {
-      title: o.title || '',
-      date: o.date || calSelected || FT_ymd(new Date()),
-      time: o.time || '',
-      place: o.place || '',
-      memo: o.memo || '',
-      sourceMessageId: o.sourceMessageId || null,
-      roomId: o.roomId || currentRoomId || null
+      id: editing ? editing.id : null,
+      title: editing ? editing.title : (o.title || ''),
+      date: editing ? editing.date : (o.date || calSelected || FT_ymd(new Date())),
+      time: editing ? editing.time : (o.time || ''),
+      place: editing ? (editing.place || '') : (o.place || ''),
+      memo: editing ? (editing.memo || '') : (o.memo || ''),
+      sourceMessageId: editing ? (editing.sourceMessageId || null) : (o.sourceMessageId || null),
+      roomId: editing ? (editing.roomId || null) : (o.roomId || currentRoomId || null)
     };
     el.scheduleBody.innerHTML = scheduleSheetHTML();
     openSheet(el.scheduleSheet);
@@ -1082,7 +1828,9 @@
 
   function scheduleSheetHTML() {
     const f = scheduleForm;
-    return '<p class="pay-form__note" style="margin-top:0">제목·날짜·시간을 다듬어 가족 캘린더에 등록해요. 등록하면 다 같이 볼 수 있어요.</p>' +
+    const editing = !!f.id;
+    return '<p class="pay-form__note" style="margin-top:0">' +
+        (editing ? '일정 제목·날짜·시간·장소를 고쳐요.' : '제목·날짜·시간을 다듬어 가족 캘린더에 등록해요. 등록하면 다 같이 볼 수 있어요.') + '</p>' +
       '<div class="pay-form__group">' +
         '<p class="pay-form__label">제목</p>' +
         '<input id="sched-title" class="pay-input" type="text" maxlength="40" value="' + esc(f.title) + '" placeholder="예: 할머니 생신 식사" aria-label="일정 제목">' +
@@ -1093,7 +1841,8 @@
         '<p class="pay-form__label">장소</p>' +
         '<input id="sched-place" class="pay-input" type="text" maxlength="40" value="' + esc(f.place) + '" placeholder="(선택) 장소" aria-label="일정 장소">' +
       '</div>' +
-      '<button class="btn btn--primary pay-submit" type="button" data-act="save-schedule">📅 캘린더에 등록</button>';
+      '<button class="btn btn--primary pay-submit" type="button" data-act="save-schedule">' +
+        (editing ? '수정 저장' : '📅 캘린더에 등록') + '</button>';
   }
 
   function submitSchedule() {
@@ -1101,18 +1850,23 @@
     const dateEl = $('#sched-date');
     const timeEl = $('#sched-time');
     const placeEl = $('#sched-place');
-    const res = FT.addCalendarEvent({
+    const payload = {
       title: titleEl ? titleEl.value : scheduleForm.title,
       date: dateEl ? dateEl.value : scheduleForm.date,
       time: timeEl ? timeEl.value : scheduleForm.time,
       place: placeEl ? placeEl.value : scheduleForm.place,
       sourceMessageId: scheduleForm.sourceMessageId,
       roomId: scheduleForm.roomId
-    });
+    };
+    const editingId = scheduleForm.id;
+    const res = editingId
+      ? FT.updateCalendarEvent(editingId, payload)
+      : FT.addCalendarEvent(payload);
     if (!res.ok) { toast(res.error); return; }
     const saved = res.event;
     closeSheets();
-    toast('가족 캘린더에 등록했어요 · ' + saved.date.slice(5).replace('-', '/') + (saved.time ? ' ' + saved.time : ''));
+    toast((editingId ? '일정을 고쳤어요 · ' : '가족 캘린더에 등록했어요 · ') +
+      saved.date.slice(5).replace('-', '/') + (saved.time ? ' ' + saved.time : ''));
     if (currentRoomId) { renderMessages(false); renderPinnedBanner(); }
     if (currentTab === 'calendar') renderView();
   }
@@ -1156,19 +1910,27 @@
     updateTabbar();
   }
 
+  const SHOP_SECTIONS = [
+    { id: 'coupang', emoji: '🛒', label: '쿠팡' },
+    { id: 'baemin', emoji: '🛵', label: '배민' },
+    { id: 'eats', emoji: '🍽️', label: '쿠팡이츠' }
+  ];
+
   function shopHTML() {
     const c = FT.shoppingCounts();
     const openOrders = FT.baeminList().filter(function (o) { return o.status === 'open'; }).length;
-    const seg = '<div class="shop-seg" role="tablist" aria-label="쿠팡·배민">' +
-      '<button class="shop-seg__btn' + (shopSection === 'coupang' ? ' is-active' : '') + '" type="button" ' +
-        'data-act="shop-section" data-id="coupang" role="tab" aria-selected="' + (shopSection === 'coupang') + '">' +
-        '🛒 쿠팡 장바구니 <b>' + (c.cart + c.ordered) + '</b></button>' +
-      '<button class="shop-seg__btn' + (shopSection === 'baemin' ? ' is-active' : '') + '" type="button" ' +
-        'data-act="shop-section" data-id="baemin" role="tab" aria-selected="' + (shopSection === 'baemin') + '">' +
-        '🛵 배민 주문판 <b>' + openOrders + '</b></button>' +
-      '</div>';
-    return '<div class="shop-view">' + seg +
-      (shopSection === 'baemin' ? baeminSectionHTML() : coupangSectionHTML()) + '</div>';
+    const eats = FT.coupangEatsCounts();
+    const counts = { coupang: c.cart + c.ordered, baemin: openOrders, eats: eats.cart + eats.ordered };
+    const seg = '<div class="shop-seg" role="tablist" aria-label="쿠팡·배민·쿠팡이츠">' +
+      SHOP_SECTIONS.map(function (s) {
+        return '<button class="shop-seg__btn' + (shopSection === s.id ? ' is-active' : '') + '" type="button" ' +
+          'data-act="shop-section" data-id="' + s.id + '" role="tab" aria-selected="' + (shopSection === s.id) + '">' +
+          s.emoji + ' ' + s.label + ' <b>' + counts[s.id] + '</b></button>';
+      }).join('') + '</div>';
+    const body = shopSection === 'baemin'
+      ? baeminSectionHTML()
+      : (shopSection === 'eats' ? coupangEatsSectionHTML() : coupangSectionHTML());
+    return '<div class="shop-view">' + seg + body + '</div>';
   }
 
   /* ---------------- 쿠팡 공용 장바구니 ---------------- */
@@ -1209,19 +1971,27 @@
       : '<span class="shop-ship is-rocket">🚀 로켓배송</span>';
     const priceText = item.price > 0
       ? FT.fmtWon(item.price) + '원' + (item.qty > 1 ? ' × ' + item.qty + ' = ' + FT.fmtWon(lineTotal) + '원' : '')
-      : '금액 미정';
+      : '가격 미정';
     const noteBits = [];
     if (orderer) noteBits.push('주문자 ' + orderer.name);
     if (item.note) noteBits.push(item.note);
+    const openUrl = item.url
+      ? item.url
+      : 'https://www.coupang.com/np/search?q=' + encodeURIComponent(item.name);
     return '<li class="shop-item is-' + esc(item.status) + '">' +
       '<div class="shop-item__top">' + ship +
         '<span class="shop-state is-' + esc(item.status) + '">' + statusLabel + '</span></div>' +
       '<b class="shop-item__name">' + esc(item.name) + '</b>' +
-      '<p class="shop-item__meta">' + FT.fmtWon(item.price) + '원 × ' + item.qty + ' = <b>' + FT.fmtWon(lineTotal) + '원</b>' +
+      '<p class="shop-item__meta">' +
+        (item.price > 0
+          ? FT.fmtWon(item.price) + '원 × ' + item.qty + ' = <b>' + FT.fmtWon(lineTotal) + '원</b>'
+          : '<span class="shop-tbd">가격 미정</span> · ' + item.qty + '개') +
         (who ? ' · 요청 ' + esc(who.name) : '') + '</p>' +
       (noteBits.length ? '<p class="shop-item__note">🚚 ' + esc(noteBits.join(' · ')) + '</p>' : '') +
+      '<a class="shop-openbig" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer" ' +
+        'data-act="coupang-open" data-id="' + item.id + '">🛒 ' +
+        (item.url ? '쿠팡 바로 열기' : '쿠팡에서 찾기') + '</a>' +
       '<div class="shop-item__acts">' +
-        (item.url ? '<a class="shop-act" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">쿠팡 링크 ↗</a>' : '') +
         '<button class="shop-act" type="button" data-act="shop-edit" data-id="' + item.id + '">수정</button>' +
         (item.status === 'in_cart'
           ? '<button class="shop-act is-primary" type="button" data-act="shop-order" data-id="' + item.id + '">주문완료</button>'
@@ -1254,6 +2024,8 @@
     }).join('');
     const total = (Number(f.price) || 0) * (Number(f.qty) || 0);
     return '<p class="pay-form__note" style="margin-top:0">가족 모두가 보는 공용 장바구니예요. 금액은 나중에 채워도 됩니다.</p>' +
+      '<button class="btn btn--ghost shop-paste" type="button" data-act="fill-clipboard">📋 복사한 내용 채우기</button>' +
+      '<p class="set-note shop-paste__note">쿠팡에서 상품을 공유·복사한 뒤 누르면 품목명과 링크가 저절로 들어가요. 입력칸에 붙여넣어도 자동으로 나뉘어 들어가요.</p>' +
       '<div class="pay-form__group">' +
         '<p class="pay-form__label">품목명</p>' +
         '<input id="shop-name" class="pay-input" type="text" maxlength="40" value="' + esc(f.name) + '" ' +
@@ -1262,7 +2034,7 @@
           '<label class="shop-field"><span>수량</span>' +
             '<input id="shop-qty" class="pay-input" type="number" min="1" max="99" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
           '<label class="shop-field"><span>예상 금액(개당)</span>' +
-            '<input id="shop-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="0" aria-label="예상 금액"></label>' +
+            '<input id="shop-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="모르면 비워 두세요" aria-label="예상 금액"></label>' +
         '</div>' +
         '<p class="pay-form__label">배송</p><div class="pay-chips">' + ships + '</div>' +
         '<p class="pay-form__label">쿠팡 링크 <span>선택</span></p>' +
@@ -1272,7 +2044,8 @@
         '<input id="shop-note" class="pay-input" type="text" maxlength="60" value="' + esc(f.note) + '" ' +
           'placeholder="예: 목요일 도착 예정" aria-label="메모">' +
       '</div>' +
-      '<p class="pay-form__sum">예상 합계 <b id="shop-total">' + FT.fmtWon(total) + '원</b></p>' +
+      '<p class="pay-form__sum">예상 합계 <b id="shop-total">' +
+        (total > 0 ? FT.fmtWon(total) + '원' : '가격 미정') + '</b></p>' +
       '<button class="btn btn--primary pay-submit" type="button" data-act="save-shop-item">' +
         (f.id ? '수정 저장' : '🛒 장바구니에 담기') + '</button>';
   }
@@ -1293,7 +2066,9 @@
   function refreshShopTotal() {
     readShopInputs();
     const box = $('#shop-total');
-    if (box) box.textContent = FT.fmtWon(shopForm.price * shopForm.qty) + '원';
+    if (!box) return;
+    const total = shopForm.price * shopForm.qty;
+    box.textContent = total > 0 ? FT.fmtWon(total) + '원' : '가격 미정';
   }
 
   function submitShopItem() {
@@ -1305,7 +2080,10 @@
       : FT.addShoppingItem(Object.assign({ messageId: f.messageId }, payload));
     if (!res.ok) { toast(res.error); return; }
     closeSheets();
-    toast(f.id ? '품목을 수정했어요' : '🛒 공용 장바구니에 담았어요');
+    toast(f.id ? '품목을 수정했어요'
+      : ((Number(f.price) || 0) > 0
+        ? '🛒 공용 장바구니에 담았어요'
+        : '🛒 공용 장바구니에 담았어요 · 금액은 나중에 채워도 돼요'));
     if (currentTab === 'shop') { renderAppbar(); renderView(); }
     else renderAppbar();
   }
@@ -1330,47 +2108,398 @@
   }
 
   /* ---------------- 배민 가족 공동 주문판 ---------------- */
+  const BM_WHEN_CHIPS = ['오늘 점심', '오늘 저녁', '내일 점심', '내일 저녁'];
+
+  function baeminWhenChipsHTML(current, attr) {
+    const cur = String(current || '').trim();
+    return BM_WHEN_CHIPS.map(function (w) {
+      const on = cur === w;
+      return '<button class="pay-chip' + (on ? ' is-active' : '') + '" type="button" ' +
+        attr + '="' + esc(w) + '" aria-pressed="' + on + '">' + esc(w) + '</button>';
+    }).join('');
+  }
+
   function baeminSectionHTML() {
     const list = FT.baeminList();
     const openOrders = list.filter(function (o) { return o.status === 'open'; });
     const closed = list.length - openOrders.length;
-    return '<div class="shop-hero">' +
-        '<div class="shop-hero__text"><b>🛵 배민 가족 공동 주문판</b>' +
-          '<span>각자 메뉴를 담으면 합계가 바로 계산돼요</span></div>' +
-        '<a class="shop-open is-baemin" href="https://www.baemin.com/" target="_blank" rel="noopener noreferrer">배민 열기 ↗</a>' +
+    const openWithLink = openOrders.filter(function (o) { return !!o.link; }).length;
+    return '<div class="shop-hero is-baemin">' +
+        '<div class="shop-hero__text"><b>🛵 배민 함께주문</b>' +
+          '<span>메뉴 하나하나 적지 않아도 돼요 · 링크만 붙여넣으면 끝</span></div>' +
       '</div>' +
+      '<div class="bm-steps bm-steps--easy">' +
+        '<b class="bm-steps__title">이렇게 쓰면 돼요</b>' +
+        '<ol class="bm-steps__list">' +
+          '<li><span>1</span><p>배민 앱 <b>가게에서</b> <b>함께주문</b> 링크 복사</p></li>' +
+          '<li><span>2</span><p>여기 <b>붙여넣고</b> 가족방에 공유</p></li>' +
+          '<li><span>3</span><p>다 담고 결제하면 <b>N빵 정산</b></p></li>' +
+        '</ol>' +
+      '</div>' +
+      '<section class="bm-easy" aria-label="배민 함께주문 링크 등록">' +
+        '<div class="bm-easy__head">🛵 함께주문 링크 등록</div>' +
+        '<div class="pay-form__group">' +
+          '<div class="shop-row2">' +
+            '<label class="shop-field"><span>가게명 <em>선택</em></span>' +
+              '<input id="bm-easy-store" class="pay-input" type="text" maxlength="30" placeholder="예: 땡초치킨" aria-label="가게명"></label>' +
+            '<label class="shop-field"><span>메모 <em>선택</em></span>' +
+              '<input id="bm-easy-note" class="pay-input" type="text" maxlength="40" placeholder="예: 8시 마감" aria-label="메모"></label>' +
+          '</div>' +
+          '<p class="pay-form__label">배민 함께주문 링크</p>' +
+          '<input id="bm-easy-link" class="pay-input" type="url" inputmode="url" maxlength="300" ' +
+            'placeholder="배민 앱에서 복사한 함께주문 주소를 붙여넣으세요" aria-label="배민 함께주문 링크">' +
+          '<p class="shop-paste__note">배민 앱 → 가게 → <b>함께주문</b> → <b>링크 복사</b> 후 여기에 붙여넣어요.</p>' +
+        '</div>' +
+        '<button class="btn btn--primary bm-easy__submit" type="button" data-act="baemin-link-create">' +
+          '🛵 가족방에 공유하고 시작</button>' +
+      '</section>' +
       '<div class="shop-stats">' +
         '<span class="shop-stat is-cart">주문 중 <b>' + openOrders.length + '</b></span>' +
+        (openWithLink ? '<span class="shop-stat is-arrived">링크 준비 <b>' + openWithLink + '</b></span>' : '') +
         '<span class="shop-stat is-arrived">마감 <b>' + closed + '</b></span>' +
-        '<button class="btn btn--primary btn--sm shop-add" type="button" data-act="new-baemin">+ 새 주문판</button>' +
+        '<button class="btn btn--ghost btn--sm shop-add" type="button" data-act="new-baemin">메뉴 직접 담기</button>' +
       '</div>' +
       (list.length
         ? '<ul class="bm-list">' + list.map(baeminRowHTML).join('') + '</ul>'
-        : '<p class="shop-empty">아직 주문판이 없어요.<br>+ 새 주문판으로 오늘 저녁 메뉴를 모아 보세요.</p>');
+        : '<p class="shop-empty">아직 공유한 함께주문이 없어요.<br>링크를 붙여넣고 가족방에 올려 보세요.</p>');
   }
 
   function baeminRowHTML(order) {
     const totals = FT.baeminMemberTotals(order);
     const qty = FT.baeminItems(order).reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0);
     const creator = memberById(order.createdBy);
+    const closed = order.status === 'closed';
+    const total = FT.baeminTotal(order);
+    const acts = [
+      (order.link && !closed
+        ? '<a class="bm-big is-open" href="' + esc(order.link) + '" target="_blank" rel="noopener noreferrer" ' +
+          'data-act="baemin-link-open" data-id="' + order.id + '">🛵 배민 함께주문 열기</a>'
+        : ''),
+      '<button class="bm-big" type="button" data-act="baemin-share" data-id="' + order.id + '">💬 가족방에 공유</button>',
+      '<button class="bm-big" type="button" data-act="baemin-split" data-id="' + order.id + '">💸 N빵 정산</button>',
+      '<button class="bm-big is-del" type="button" data-act="baemin-del" data-id="' + order.id + '" aria-label="주문판 삭제">🗑️ 삭제</button>'
+    ].join('');
     return '<li class="bm-row is-' + esc(order.status) + '">' +
       '<div class="bm-row__head"><b>' + esc(order.title) + '</b>' +
-        '<span class="bm-state is-' + esc(order.status) + '">' + (order.status === 'closed' ? '마감' : '주문 중') + '</span></div>' +
+        '<span class="bm-state is-' + esc(order.status) + '">' + (closed ? '마감' : '주문 중') + '</span></div>' +
       (order.store ? '<p class="bm-row__store">🏪 ' + esc(order.store) + '</p>' : '') +
+      (order.when ? '<p class="bm-row__when">🕒 ' + esc(order.when) + '</p>' : '') +
       (order.note ? '<p class="bm-row__note">⏰ ' + esc(order.note) + '</p>' : '') +
-      '<div class="bm-row__sum"><b>' + FT.fmtWon(FT.baeminTotal(order)) + '원</b>' +
+      (order.link
+        ? '<p class="bm-row__link">🔗 함께주문 링크 준비됨</p>'
+        : '<p class="bm-row__nolink">🔗 함께주문 링크 없음 · 메뉴를 직접 담았어요</p>') +
+      '<div class="bm-row__sum"><b>' + FT.fmtWon(total) + '원</b>' +
         '<span>' + totals.length + '명 · ' + qty + '개' + (creator ? ' · ' + esc(creator.name) + ' 열음' : '') + '</span></div>' +
-      '<button class="btn btn--ghost btn--sm bm-row__open" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
-        (order.status === 'closed' ? '주문 내역 보기' : '주문판 열기') + '</button></li>';
+      '<div class="bm-bigbar">' + acts + '</div>' +
+      '<div class="bm-row__acts">' +
+        '<button class="mini-act" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
+          (closed ? '주문 내역 보기' : '➕ 메뉴 담기 · 보기') + '</button>' +
+        (closed ? '' :
+          '<button class="mini-act" type="button" data-act="baemin-info-edit" data-id="' + order.id + '" aria-label="주문판 정보 수정">✏️ 정보 수정</button>') +
+      '</div></li>';
+  }
+
+  /* =========================================================
+     🍽️ 쿠팡이츠 탭 — 가게·메뉴 상세 카드 · 상태 · 합계
+     ========================================================= */
+  function eatsStatusLabel(status) {
+    return status === 'arrived' ? '배달완료' : status === 'ordered' ? '주문완료' : '담김';
+  }
+
+  function coupangEatsSectionHTML() {
+    const c = FT.coupangEatsCounts();
+    const list = FT.coupangEatsList();
+    const total = FT.coupangEatsTotal();
+    const people = {};
+    list.forEach(function (o) {
+      FT.coupangEatsItems(o).forEach(function (i) { people[i.memberId] = true; });
+    });
+    const n = Object.keys(people).length || FT.state.members.length || 1;
+    return '<div class="shop-hero is-eats">' +
+        '<div class="shop-hero__text"><b>🍽️ 쿠팡이츠 가족 주문</b>' +
+          '<span>가게·메뉴 상세 · 주문·배달까지 확인</span></div>' +
+        '<a class="shop-open is-eats" href="https://www.coupangeats.com/" target="_blank" rel="noopener noreferrer">쿠팡이츠 열기 ↗</a>' +
+      '</div>' +
+      '<div class="shop-stats">' +
+        '<span class="shop-stat is-cart">담김 <b>' + c.cart + '</b></span>' +
+        '<span class="shop-stat is-ordered">주문 <b>' + c.ordered + '</b></span>' +
+        '<span class="shop-stat is-arrived">배달 <b>' + c.arrived + '</b></span>' +
+        '<button class="btn btn--primary btn--sm shop-add" type="button" data-act="eats-add">+ 메뉴 담기</button>' +
+      '</div>' +
+      (list.length
+        ? '<div class="eats-total"><span>전체 합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
+          '<span class="eats-total__sub">' + list.length + '곳 · ' + n + '명 · 1인당 약 ' + FT.fmtWon(Math.round(total / n)) + '원</span></div>'
+        : '') +
+      (list.length
+        ? '<ul class="eats-list">' + list.map(coupangEatsStoreHTML).join('') + '</ul>'
+        : '<p class="shop-empty">아직 담은 메뉴가 없어요.<br>가게명과 메뉴를 넣으면 합계와 N빵까지 바로 계산해요.</p>');
+  }
+
+  function coupangEatsStoreHTML(order) {
+    const items = FT.coupangEatsItems(order);
+    const total = FT.coupangEatsStoreTotal(order);
+    const status = order.status;
+    const steps = [['in_cart', '담김'], ['ordered', '주문완료'], ['arrived', '배달완료']].map(function (s) {
+      const rankNow = status === 'arrived' ? 2 : status === 'ordered' ? 1 : 0;
+      const rankThis = s[0] === 'arrived' ? 2 : s[0] === 'ordered' ? 1 : 0;
+      const on = status === s[0];
+      return '<button class="eats-step' + (on ? ' is-on' : '') + (rankThis < rankNow ? ' is-done' : '') + '" type="button" ' +
+        'data-act="eats-status" data-id="' + esc(order.id) + '" data-status="' + s[0] + '" aria-pressed="' + on + '">' + s[1] + '</button>';
+    }).join('<i class="eats-step__line"></i>');
+    const rows = items.length
+      ? '<ul class="eats-items">' + items.map(function (i) { return coupangEatsItemHTML(order, i); }).join('') + '</ul>'
+      : '<p class="eats-empty">메뉴를 하나 담아 주세요</p>';
+    return '<li class="eats-store is-' + esc(status) + '">' +
+      '<div class="eats-store__head">' +
+        '<b>🏪 ' + esc(order.store) + '</b>' +
+        '<span class="eats-state is-' + esc(status) + '">' + eatsStatusLabel(status) + '</span>' +
+      '</div>' +
+      (order.note ? '<p class="eats-store__note">📝 ' + esc(order.note) + '</p>' : '') +
+      (order.url
+        ? '<a class="eats-link" href="' + esc(order.url) + '" target="_blank" rel="noopener noreferrer" data-act="eats-link-open" data-id="' + esc(order.id) + '">🔗 ' + esc(eatsLinkLabel(order.url)) + '</a>'
+        : '') +
+      '<div class="eats-steps">' + steps + '</div>' +
+      rows +
+      '<div class="eats-store__sum"><span>가게 합계</span><b>' + FT.fmtWon(total) + '원</b></div>' +
+      '<div class="eats-store__acts">' +
+        (order.url
+          ? '<a class="eats-act is-primary" href="' + esc(order.url) + '" target="_blank" rel="noopener noreferrer">🍽️ 쿠팡이츠 열기</a>'
+          : '') +
+        '<button class="eats-act" type="button" data-act="eats-share" data-id="' + esc(order.id) + '">💬 가족방 공유</button>' +
+        '<button class="eats-act" type="button" data-act="eats-split" data-id="' + esc(order.id) + '">💸 N빵 정산</button>' +
+        '<button class="eats-act is-del" type="button" data-act="eats-del" data-id="' + esc(order.id) + '" aria-label="가게 주문 삭제">🗑️</button>' +
+      '</div></li>';
+  }
+
+  function eatsLinkLabel(url) {
+    const t = String(url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    return t.length > 34 ? t.slice(0, 34) + '…' : t;
+  }
+
+  function coupangEatsItemHTML(order, item) {
+    const who = memberById(item.memberId);
+    const lineTotal = Math.round((Number(item.price) || 0) * (Number(item.qty) || 0));
+    const locked = order.status !== 'in_cart';
+    return '<li class="eats-item">' +
+      '<div class="eats-item__body">' +
+        '<b>' + esc(item.menu) + '</b>' +
+        (item.option ? '<em>' + esc(item.option) + '</em>' : '') +
+        '<span class="eats-item__price">' + (Number(item.price) > 0
+          ? FT.fmtWon(item.price) + '원 × ' + item.qty + ' = <b>' + FT.fmtWon(lineTotal) + '원</b>'
+          : '가격 미정 · ' + item.qty + '개') + '</span>' +
+        '<span class="eats-item__who">' + avatarHTML(who, 'avatar--xs') + esc(who ? who.name : '가족') + '</span>' +
+      '</div>' +
+      (locked ? '' : '<div class="eats-item__acts">' +
+        '<button type="button" data-act="eats-edit" data-id="' + esc(item.id) + '" data-store="' + esc(order.id) + '">수정</button>' +
+        '<button class="eats-item__del" type="button" data-act="eats-item-del" data-id="' + esc(item.id) + '" data-store="' + esc(order.id) + '" aria-label="메뉴 삭제">✕</button></div>') +
+      '</li>';
+  }
+
+  function openEatsSheet(opts) {
+    const o = opts || {};
+    const order = o.storeId ? FT.coupangEatsStore(o.storeId) : null;
+    const item = order && o.itemId ? (order.items || []).find(function (i) { return i.id === o.itemId; }) : null;
+    eatsForm = {
+      storeId: order ? order.id : null,
+      itemId: item ? item.id : null,
+      memberId: item ? item.memberId : (o.memberId || FT.myId()),
+      store: order ? order.store : (o.store || ''),
+      url: order ? (order.url || '') : (o.url || ''),
+      note: order ? (order.note || '') : (o.note || ''),
+      menu: item ? item.menu : '',
+      option: item ? (item.option || '') : '',
+      qty: item ? item.qty : 1,
+      price: item ? item.price : 0
+    };
+    const titleEl = $('#eats-sheet .sheet__header h2');
+    if (titleEl) titleEl.textContent = item ? '🍽️ 메뉴 수정' : '🍽️ 쿠팡이츠 메뉴 담기';
+    el.eatsBody.innerHTML = eatsSheetHTML();
+    openSheet(el.eatsSheet);
+  }
+
+  function eatsSheetHTML() {
+    const f = eatsForm;
+    const editing = !!f.itemId;
+    const amount = (Number(f.price) || 0) * (Number(f.qty) || 0);
+    const memberChips = FT.state.members.map(function (m) {
+      const on = f.memberId === m.id;
+      return '<button class="pay-chip pay-chip--person' + (on ? ' is-active' : '') + '" type="button" ' +
+        'data-eats-member="' + m.id + '" aria-pressed="' + on + '">' + avatarHTML(m, 'avatar--xs') +
+        '<span>' + esc(m.name) + '</span>' + (m.id === FT.myId() ? '<em>나</em>' : '') + '</button>';
+    }).join('');
+    return '<p class="pay-form__note" style="margin-top:0">가게와 메뉴를 넣으면 가족 모두가 보고, 합계와 N빵까지 한 번에 계산돼요.</p>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">가게명</p>' +
+        '<input id="eats-store" class="pay-input" type="text" maxlength="30" value="' + esc(f.store) + '" ' +
+          'placeholder="예: 한입버거 송도점" aria-label="가게명">' +
+        '<p class="pay-form__label">쿠팡이츠 링크 <span>선택</span></p>' +
+        '<input id="eats-url" class="pay-input" type="url" inputmode="url" maxlength="300" value="' + esc(f.url) + '" ' +
+          'placeholder="쿠팡이츠 앱에서 복사한 가게 주소" aria-label="쿠팡이츠 링크">' +
+        '<p class="pay-form__label">메모 <span>선택</span></p>' +
+        '<input id="eats-note" class="pay-input" type="text" maxlength="40" value="' + esc(f.note) + '" ' +
+          'placeholder="예: 9시까지 주문" aria-label="메모">' +
+      '</div>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">메뉴명</p>' +
+        '<input id="eats-menu" class="pay-input" type="text" maxlength="40" value="' + esc(f.menu) + '" ' +
+          'placeholder="예: 치즈버거 세트" aria-label="메뉴명">' +
+        '<p class="pay-form__label">옵션 <span>맛 · 사이즈 · 사이드</span></p>' +
+        '<input id="eats-option" class="pay-input" type="text" maxlength="40" value="' + esc(f.option) + '" ' +
+          'placeholder="예: 라지 · 콜라 제로" aria-label="옵션">' +
+        '<div class="shop-row2">' +
+          '<label class="shop-field"><span>수량</span>' +
+            '<input id="eats-qty" class="pay-input" type="number" min="1" max="20" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
+          '<label class="shop-field"><span>단가(원)</span>' +
+            '<input id="eats-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="모르면 비워 두세요" aria-label="단가"></label>' +
+        '</div>' +
+        '<p class="pay-form__label">담은 사람</p><div class="pay-chips">' + memberChips + '</div>' +
+      '</div>' +
+      '<p class="pay-form__sum">이 메뉴 합계 <b id="eats-total">' +
+        (amount > 0 ? FT.fmtWon(amount) + '원' : '가격 미정') + '</b></p>' +
+      '<button class="btn btn--primary pay-submit" type="button" data-act="save-eats-item">' +
+        (editing ? '수정 저장' : '🍽️ 담기') + '</button>';
+  }
+
+  function readEatsInputs() {
+    const storeEl = $('#eats-store');
+    if (storeEl) eatsForm.store = storeEl.value;
+    const urlEl = $('#eats-url');
+    if (urlEl) eatsForm.url = urlEl.value.trim();
+    const noteEl = $('#eats-note');
+    if (noteEl) eatsForm.note = noteEl.value;
+    const menuEl = $('#eats-menu');
+    if (menuEl) eatsForm.menu = menuEl.value;
+    const optEl = $('#eats-option');
+    if (optEl) eatsForm.option = optEl.value;
+    const qtyEl = $('#eats-qty');
+    if (qtyEl) eatsForm.qty = Math.max(1, Math.min(20, Number(qtyEl.value) || 1));
+    const priceEl = $('#eats-price');
+    if (priceEl) eatsForm.price = Number(String(priceEl.value).replace(/[^0-9]/g, '')) || 0;
+  }
+
+  function refreshEatsTotal() {
+    readEatsInputs();
+    const box = $('#eats-total');
+    if (!box) return;
+    const amount = (Number(eatsForm.price) || 0) * (Number(eatsForm.qty) || 0);
+    box.textContent = amount > 0 ? FT.fmtWon(amount) + '원' : '가격 미정';
+  }
+
+  function submitEatsItem() {
+    readEatsInputs();
+    const f = eatsForm;
+    let res;
+    if (f.itemId && f.storeId) {
+      res = FT.updateCoupangEatsItem(f.storeId, f.itemId, {
+        menu: f.menu, option: f.option, qty: f.qty, price: f.price, memberId: f.memberId,
+        store: f.store, url: f.url
+      });
+    } else {
+      res = FT.addCoupangEatsItem({
+        storeId: f.storeId, store: f.store, url: f.url, note: f.note,
+        menu: f.menu, option: f.option, qty: f.qty, price: f.price, memberId: f.memberId,
+        roomId: currentRoomId
+      });
+    }
+    if (!res.ok) { toast(res.error); return; }
+    closeSheets();
+    toast(f.itemId ? '메뉴를 수정했어요'
+      : ((Number(f.price) || 0) > 0
+        ? '🍽️ ' + FT.fmtWon(f.price * f.qty) + '원 메뉴를 담았어요'
+        : '🍽️ 메뉴를 담았어요 · 가격은 나중에 채워도 돼요'));
+    eatsForm = { storeId: null, itemId: null, memberId: FT.myId(), store: '', url: '', note: '', menu: '', option: '', qty: 1, price: 0 };
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+  }
+
+  /* 배민 함께주문 링크로 바로 주문판을 만들고 가족방에 공유 */
+  function submitBaeminLinkOrder() {
+    const storeEl = $('#bm-easy-store');
+    const noteEl = $('#bm-easy-note');
+    const linkEl = $('#bm-easy-link');
+    const link = linkEl ? linkEl.value.trim() : '';
+    if (!link) {
+      toast('배민 함께주문 링크를 붙여넣어 주세요');
+      if (linkEl) linkEl.focus();
+      return;
+    }
+    const res = FT.createBaeminOrder({
+      store: storeEl ? storeEl.value.trim() : '',
+      note: noteEl ? noteEl.value.trim() : '',
+      link: link,
+      roomId: currentRoomId
+    });
+    if (!res.ok) { toast(res.error); return; }
+    const shared = FT.shareBaeminOrder(res.order.id);
+    shopSection = 'baemin';
+    renderAppbar();
+    renderView();
+    const room = shared.ok ? FT.getRoom(shared.roomId) : null;
+    toast(shared.ok
+      ? '🛵 함께주문 링크를 ' + (room ? '「' + FT.roomTitle(room) + '」' : '가족방') + '에 공유했어요'
+      : '🛵 함께주문을 열었어요 · 💬 가족방에 공유를 눌러 링크를 보내세요');
+  }
+
+  /* 배민 주문판 → N빵 정산 시트 */
+  function openBaeminSplit(orderId) {
+    const order = FT.baeminOrder(orderId);
+    if (!order) { toast('주문판을 찾을 수 없어요'); return; }
+    const total = FT.baeminTotal(order);
+    openSplitSheet({ total: total, memo: (order.store || order.title) + ' N빵' });
+  }
+
+  function shareBaeminOrderFromUI(orderId) {
+    const res = FT.shareBaeminOrder(orderId);
+    if (!res.ok) { toast(res.error); return; }
+    const room = FT.getRoom(res.roomId);
+    toast('💬 ' + (room ? '「' + FT.roomTitle(room) + '」' : '가족방') + '에 함께주문 링크를 보냈어요');
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+    if (currentRoomId) renderMessages(false);
+  }
+
+  /* 쿠팡이츠 → N빵 / 가족방 공유 / 상태 */
+  function openEatsSplit(storeId) {
+    const order = FT.coupangEatsStore(storeId);
+    if (!order) { toast('가게 주문을 찾을 수 없어요'); return; }
+    openSplitSheet({ total: FT.coupangEatsStoreTotal(order), memo: order.store + ' N빵' });
+  }
+
+  function shareEatsFromUI(storeId) {
+    const res = FT.shareCoupangEatsStore(storeId);
+    if (!res.ok) { toast(res.error); return; }
+    const room = FT.getRoom(res.roomId);
+    toast('💬 ' + (room ? '「' + FT.roomTitle(room) + '」' : '가족방') + '에 쿠팡이츠 주문을 보냈어요');
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+    if (currentRoomId) renderMessages(false);
+  }
+
+  function setEatsStatus(storeId, status) {
+    const res = FT.setCoupangEatsStatus(storeId, status);
+    if (!res.ok) { toast(res.error); return; }
+    const label = status === 'arrived' ? '배달완료' : status === 'ordered' ? '주문완료' : '담김';
+    toast('🍽️ ' + res.order.store + ' · ' + label + '로 바꿨어요');
+    renderAppbar();
+    if (currentTab === 'shop') renderView();
+    if (currentRoomId) renderMessages(false);
   }
 
   function openBaeminNewSheet(opts) {
     const o = opts || {};
+    const order = o.id ? FT.baeminOrder(o.id) : null;
+    baeminEditId = order ? order.id : null;
     const group = FT.state.rooms.find(function (r) { return r.type === 'group'; });
     baeminNewForm = {
-      title: o.title || '', store: o.store || '', note: o.note || '',
-      roomId: o.roomId || currentRoomId || (group ? group.id : null)
+      title: order ? order.title : (o.title || ''),
+      store: order ? (order.store || '') : (o.store || ''),
+      note: order ? (order.note || '') : (o.note || ''),
+      when: order ? (order.when || '') : (o.when || ''),
+      link: order ? (order.link || '') : (o.link || ''),
+      roomId: order ? order.roomId : (o.roomId || currentRoomId || (group ? group.id : null))
     };
+    const titleEl = $('#baemin-new-sheet .sheet__header h2');
+    if (titleEl) titleEl.textContent = order ? '🛵 주문판 정보 수정' : '🛵 배민 공동 주문판 열기';
     el.baeminNewBody.innerHTML = baeminNewSheetHTML();
     openSheet(el.baeminNewSheet);
   }
@@ -1378,13 +2507,16 @@
   function baeminNewSheetHTML() {
     const f = baeminNewForm;
     const me = FT.myId();
+    const editing = !!baeminEditId;
     const rooms = FT.state.rooms.filter(function (r) { return r.memberIds.includes(me); });
     const chips = rooms.map(function (r) {
       const mine = f.roomId === r.id;
       return '<button class="pay-chip' + (mine ? ' is-active' : '') + '" type="button" data-bmroom="' + r.id + '" ' +
         'aria-pressed="' + mine + '">' + (r.type === 'group' ? '👨‍👩‍👧‍👦 ' : '💬 ') + esc(FT.roomTitle(r)) + '</button>';
     }).join('');
-    return '<p class="pay-form__note" style="margin-top:0">주문판을 열면 고른 채팅방에 카드가 올라가고, 가족이 각자 메뉴를 담을 수 있어요.</p>' +
+    return '<p class="pay-form__note" style="margin-top:0">' +
+        (editing ? '제목·가게명·희망 시간·마감 메모를 고쳐요. 담긴 메뉴는 그대로예요.'
+          : '주문판을 열면 고른 채팅방에 카드가 올라가고, 가족이 각자 메뉴를 담을 수 있어요.') + '</p>' +
       '<div class="pay-form__group">' +
         '<p class="pay-form__label">제목</p>' +
         '<input id="bm-new-title" class="pay-input" type="text" maxlength="30" value="' + esc(f.title) + '" ' +
@@ -1392,12 +2524,20 @@
         '<p class="pay-form__label">가게명 <span>선택</span></p>' +
         '<input id="bm-new-store" class="pay-input" type="text" maxlength="30" value="' + esc(f.store) + '" ' +
           'placeholder="예: 땡초치킨 송도점" aria-label="가게명">' +
+        '<p class="pay-form__label">배민 함께주문 링크 <span>선택</span></p>' +
+        '<input id="bm-new-link" class="pay-input" type="url" inputmode="url" maxlength="300" value="' + esc(f.link || '') + '" ' +
+          'placeholder="배민 앱에서 복사한 함께주문 주소" aria-label="배민 함께주문 링크">' +
+        '<p class="pay-form__label">희망 시간 <span>눌러서 바로 지정</span></p>' +
+        '<div class="pay-chips">' + baeminWhenChipsHTML(f.when, 'data-bmwhen') + '</div>' +
+        '<input id="bm-new-when" class="pay-input" type="text" maxlength="30" value="' + esc(f.when) + '" ' +
+          'placeholder="예: 오늘 저녁" aria-label="희망 시간">' +
         '<p class="pay-form__label">마감 메모 <span>선택</span></p>' +
         '<input id="bm-new-note" class="pay-input" type="text" maxlength="40" value="' + esc(f.note) + '" ' +
           'placeholder="예: 오후 8시까지 담아 주세요" aria-label="마감 메모">' +
-        '<p class="pay-form__label">올릴 채팅방</p><div class="pay-chips">' + chips + '</div>' +
+        (editing ? '' : '<p class="pay-form__label">올릴 채팅방</p><div class="pay-chips">' + chips + '</div>') +
       '</div>' +
-      '<button class="btn btn--primary pay-submit" type="button" data-act="create-baemin">🛵 주문판 열기</button>';
+      '<button class="btn btn--primary pay-submit" type="button" data-act="create-baemin">' +
+        (editing ? '수정 저장' : '🛵 주문판 열기') + '</button>';
   }
 
   function readBaeminNewInputs() {
@@ -1405,12 +2545,31 @@
     if (t) baeminNewForm.title = t.value;
     const s = $('#bm-new-store');
     if (s) baeminNewForm.store = s.value;
+    const w = $('#bm-new-when');
+    if (w) baeminNewForm.when = w.value;
+    const l = $('#bm-new-link');
+    if (l) baeminNewForm.link = l.value.trim();
     const n = $('#bm-new-note');
     if (n) baeminNewForm.note = n.value;
   }
 
   function submitBaeminOrder() {
     readBaeminNewInputs();
+    if (baeminEditId) {
+      const editingId = baeminEditId;
+      const res = FT.updateBaeminOrder(editingId, {
+        title: baeminNewForm.title, store: baeminNewForm.store,
+        when: baeminNewForm.when, note: baeminNewForm.note, link: baeminNewForm.link
+      });
+      if (!res.ok) { toast(res.error); return; }
+      baeminEditId = null;
+      closeSheets();
+      toast('주문판 정보를 고쳤어요');
+      if (baeminOpenId === editingId) renderBaeminSheet();
+      renderAppbar();
+      if (currentTab === 'shop') renderView();
+      return;
+    }
     const res = FT.createBaeminOrder(baeminNewForm);
     if (!res.ok) { toast(res.error); return; }
     const orderId = res.order.id;
@@ -1431,11 +2590,22 @@
     baeminItemForm = { orderId: orderId, itemId: null, memberId: FT.myId(), menu: '', option: '', qty: 1, price: 0 };
     $('#baemin-title').textContent = '🛵 ' + order.title;
     renderBaeminSheet();
+    if (el.baeminBody) el.baeminBody.scrollTop = 0;
     openSheet(el.baeminSheet);
   }
 
   function renderBaeminSheet() {
+    const y = el.baeminBody ? el.baeminBody.scrollTop : 0;
     el.baeminBody.innerHTML = baeminSheetHTML();
+    if (el.baeminBody) el.baeminBody.scrollTop = y;
+  }
+
+  function baeminPriceText(item) {
+    const price = Number(item.price) || 0;
+    return price > 0 ? FT.fmtWon(price * (Number(item.qty) || 0)) + '원' : '가격 미정';
+  }
+  function baeminUnknownCount(items) {
+    return (items || []).filter(function (i) { return !(Number(i.price) > 0); }).length;
   }
 
   function baeminSheetHTML() {
@@ -1453,13 +2623,16 @@
     const groups = totals.map(function (mt) {
       const m = memberById(mt.memberId);
       const mine = items.filter(function (i) { return i.memberId === mt.memberId; });
+      const unknownMine = baeminUnknownCount(mine);
       return '<div class="bm-group">' +
         '<div class="bm-group__head">' + avatarHTML(m, 'avatar--xs') +
-          '<b>' + esc(m ? m.name : '가족') + '</b><span>' + FT.fmtWon(mt.amount) + '원</span></div>' +
+          '<b>' + esc(m ? m.name : '가족') + '</b><span>' +
+            (mt.amount > 0 ? FT.fmtWon(mt.amount) + '원' : '가격 미정') +
+            (unknownMine && mt.amount > 0 ? ' · 미정 ' + unknownMine + '개' : '') + '</span></div>' +
         '<ul class="bm-items">' + mine.map(function (i) {
           return '<li><div class="bm-item__body"><b>' + esc(i.menu) + '</b>' +
             (i.option ? '<em>' + esc(i.option) + '</em>' : '') +
-            '<span>' + i.qty + '개 · ' + FT.fmtWon(i.price * i.qty) + '원</span></div>' +
+            '<span>' + i.qty + '개 · ' + baeminPriceText(i) + '</span></div>' +
             (closed ? '' : '<div class="bm-item__acts">' +
               '<button type="button" data-act="bm-edit" data-id="' + i.id + '">수정</button>' +
               '<button class="bm-del" type="button" data-act="bm-del" data-id="' + i.id + '" aria-label="메뉴 삭제">✕</button></div>') +
@@ -1476,10 +2649,12 @@
 
     const table = '<table class="bm-table"><thead><tr><th>메뉴</th><th>수량</th><th>금액</th></tr></thead><tbody>' +
       (items.length ? items.map(function (i) {
-        return '<tr><td>' + esc(i.menu) + '</td><td>' + i.qty + '</td><td>' + FT.fmtWon(i.price * i.qty) + '</td></tr>';
+        return '<tr><td>' + esc(i.menu) + '</td><td>' + i.qty + '</td><td>' +
+          (Number(i.price) > 0 ? FT.fmtWon(i.price * i.qty) : '<i class="bm-tbd">미정</i>') + '</td></tr>';
       }).join('') : '<tr><td colspan="3" class="bm-table__empty">아직 담긴 메뉴가 없어요</td></tr>') +
       '</tbody><tfoot><tr><td>총합계</td><td>' + qty + '개</td><td><b>' + FT.fmtWon(total) + '원</b></td></tr></tfoot></table>';
 
+    const unknown = baeminUnknownCount(items);
     const shareN = totals.length >= 2 ? totals.length : FT.state.members.length;
     const per = shareN ? Math.round(total / shareN) : 0;
 
@@ -1489,19 +2664,30 @@
           (creator ? esc(creator.name) + ' 열음' : '가족 주문') + '</p></div>' +
         '<span class="bm-state is-' + esc(order.status) + '">' + (closed ? '마감' : '주문 중') + '</span>' +
       '</div>' +
+      '<div class="bm-toolbar">' +
+        (closed ? '' : '<button class="mini-act" type="button" data-act="baemin-info-edit" data-id="' + order.id + '">✏️ 주문판 정보 수정</button>') +
+        '<button class="mini-act is-del" type="button" data-act="baemin-del" data-id="' + order.id + '">🗑 주문판 삭제</button>' +
+      '</div>' +
+      (order.when ? '<p class="bm-note bm-when">🕒 희망 시간 <b>' + esc(order.when) + '</b></p>'
+        : (closed ? '' : '<p class="bm-note bm-when">🕒 희망 시간을 눌러 정해 보세요</p>')) +
+      (closed ? '' : '<div class="pay-chips bm-when__chips">' + baeminWhenChipsHTML(order.when, 'data-bmwhen') + '</div>') +
       (order.note ? '<p class="bm-note">⏰ ' + esc(order.note) + '</p>' : '') +
+      (closed ? '' : '<button class="btn btn--primary bm-quick" type="button" data-act="bm-focus">➕ 내 메뉴 담기</button>') +
 
       '<div class="bm-total"><span>총합계</span><b>' + FT.fmtWon(total) + '<em>원</em></b>' +
-        '<span class="bm-total__sub">' + totals.length + '명 · ' + qty + '개 · 1인당 약 ' + FT.fmtWon(per) + '원</span></div>' +
+        '<span class="bm-total__sub">' + totals.length + '명 · ' + qty + '개 · 1인당 약 ' + FT.fmtWon(per) + '원' +
+          (unknown ? ' · 가격 미정 ' + unknown + '개' : '') + '</span></div>' +
 
-      (groups ? '<div class="bm-groups">' + groups + '</div>' : '<p class="shop-empty">첫 메뉴를 담아 보세요 👇</p>') +
+      (groups ? '<div class="bm-groups">' + groups + '</div>'
+        : '<p class="shop-empty bm-empty">아직 담긴 메뉴가 없어요.<br>가족에게 채팅방에서 담으라고 하거나, ' +
+          '<b>➕ 내 메뉴 담기</b>로 지금 바로 적어 보세요.</p>') +
 
       '<h3 class="section-title" style="margin:16px 4px 8px">메뉴 요약표</h3>' + table +
 
       (closed
         ? '<div class="bm-closed">✅ 주문 마감 · ' + FT.fmtWon(total) + '원 N빵 정산을 보냈어요</div>'
         : '<div class="bm-form">' +
-            '<h3 class="section-title" style="margin:16px 4px 8px">' + (editing ? '메뉴 수정' : '내 메뉴 담기') + '</h3>' +
+            '<h3 class="section-title" style="margin:16px 4px 8px" id="bm-form-title">' + (editing ? '메뉴 수정' : '내 메뉴 담기') + '</h3>' +
             '<p class="pay-form__label">누구 메뉴인가요?</p><div class="pay-chips">' + memberChips + '</div>' +
             '<input id="bm-menu" class="pay-input" type="text" maxlength="30" value="' + esc(f.menu) + '" ' +
               'placeholder="메뉴명 (예: 후라이드 치킨)" aria-label="메뉴명">' +
@@ -1511,22 +2697,32 @@
               '<label class="shop-field"><span>수량</span>' +
                 '<input id="bm-qty" class="pay-input" type="number" min="1" max="20" inputmode="numeric" value="' + (f.qty || 1) + '" aria-label="수량"></label>' +
               '<label class="shop-field"><span>가격(원)</span>' +
-                '<input id="bm-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="0" aria-label="가격"></label>' +
+                '<input id="bm-price" class="pay-input" type="number" min="0" step="100" inputmode="numeric" value="' + (f.price || '') + '" placeholder="모르면 비워 두세요" aria-label="가격"></label>' +
             '</div>' +
-            '<p class="bm-live" id="bm-live">이 메뉴 합계 <b>' + FT.fmtWon((f.price || 0) * (f.qty || 0)) + '원</b></p>' +
+            '<p class="bm-live" id="bm-live">' + baeminLiveHTML() + '</p>' +
             '<button class="btn btn--primary pay-submit" type="button" data-act="bm-add">' +
               (editing ? '수정 저장' : '메뉴 담기') + '</button>' +
             (editing ? '<button class="btn btn--ghost pay-submit" type="button" data-act="bm-cancel-edit">수정 취소</button>' : '') +
           '</div>') +
 
       '<div class="bm-actions">' +
-        '<a class="btn btn--ghost bm-appbtn" href="baemin://" data-act="open-baemin-app" data-fallback="https://www.baemin.com/">🛵 배민 앱 열기</a>' +
-        (closed
-          ? '<button class="btn btn--ghost" type="button" data-act="go-pay">페이에서 정산 보기</button>'
-          : '<button class="btn btn--primary" type="button" data-act="close-baemin">주문 완료 · N빵 정산</button>') +
+        '<button class="btn bm-copy" type="button" data-act="copy-baemin"><em class="bm-step">①</em> 📋 담은 메뉴 전체 복사</button>' +
+        '<a class="btn btn--ghost bm-appbtn" href="baemin://" data-act="open-baemin-app" data-fallback="https://www.baemin.com/"><em class="bm-step">②</em> 🛵 배민 앱 열기</a>' +
       '</div>' +
+      '<p class="pay-form__note bm-flow-note">①로 담은 메뉴를 복사한 뒤 ②로 배민 앱을 열어 붙여넣으면 돼요.</p>' +
+      (closed
+        ? '<button class="btn btn--ghost bm-close" type="button" data-act="go-pay">페이에서 정산 보기</button>'
+        : '<button class="btn btn--primary bm-close" type="button" data-act="close-baemin">주문 완료 · N빵 정산</button>') +
       '<p class="pay-form__note">배민 앱에서 주문한 뒤, 총액으로 가족 페이 N빵 정산 봉투를 보내요.</p>' +
       '</div>';
+  }
+
+  function baeminLiveHTML() {
+    const f = baeminItemForm;
+    const amount = (Number(f.price) || 0) * (Number(f.qty) || 0);
+    return amount > 0
+      ? '이 메뉴 합계 <b>' + FT.fmtWon(amount) + '원</b>'
+      : '이 메뉴 합계 <b>가격 미정</b> · 가격은 나중에 채워도 돼요';
   }
 
   function readBaeminInputs() {
@@ -1543,7 +2739,7 @@
   function refreshBaeminLive() {
     readBaeminInputs();
     const box = $('#bm-live', el.baeminBody);
-    if (box) box.innerHTML = '이 메뉴 합계 <b>' + FT.fmtWon(baeminItemForm.price * baeminItemForm.qty) + '원</b>';
+    if (box) box.innerHTML = baeminLiveHTML();
   }
 
   function submitBaeminItem() {
@@ -1554,7 +2750,10 @@
       ? FT.updateBaeminItem(baeminOpenId, f.itemId, opts)
       : FT.addBaeminItem(baeminOpenId, opts);
     if (!res.ok) { toast(res.error); return; }
-    toast(f.itemId ? '메뉴를 수정했어요' : '🛵 ' + FT.fmtWon(f.price * f.qty) + '원 메뉴를 담았어요');
+    toast(f.itemId ? '메뉴를 수정했어요'
+      : ((Number(f.price) || 0) > 0
+        ? '🛵 ' + FT.fmtWon(f.price * f.qty) + '원 메뉴를 담았어요'
+        : '🛵 메뉴를 담았어요 · 가격은 나중에 채워도 돼요'));
     baeminItemForm = { orderId: baeminOpenId, itemId: null, memberId: f.memberId, menu: '', option: '', qty: 1, price: 0 };
     renderBaeminSheet();
     renderAppbar();
@@ -1582,6 +2781,43 @@
     if (currentTab === 'shop') renderView();
   }
 
+  /* 주문판 내용을 그대로 복사해 배민 앱·가족 단톡에 붙여넣기 */
+  function baeminCopyText(order) {
+    const items = FT.baeminItems(order);
+    const lines = ['[배민] ' + order.title];
+    if (order.store) lines.push('가게: ' + order.store);
+    if (order.when) lines.push('희망 시간: ' + order.when);
+    if (order.note) lines.push('메모: ' + order.note);
+    lines.push('');
+    if (!items.length) lines.push('(담은 메뉴 없음)');
+    items.forEach(function (i) {
+      const who = memberById(i.memberId);
+      lines.push('· ' + (who ? who.name : '가족') + ': ' + i.menu +
+        (i.option ? ' (' + i.option + ')' : '') + ' ×' + i.qty + ' · ' + baeminPriceText(i));
+    });
+    const unknown = baeminUnknownCount(items);
+    lines.push('');
+    lines.push('총 ' + FT.fmtWon(FT.baeminTotal(order)) + '원' + (unknown ? ' (가격 미정 ' + unknown + '개 별도)' : ''));
+    return lines.join('\n');
+  }
+
+  function copyBaeminOrder() {
+    const order = FT.baeminOrder(baeminOpenId);
+    if (!order) { toast('주문판을 찾을 수 없어요'); return; }
+    copyText(baeminCopyText(order), '📋 주문 내용을 복사했어요 · 배민 앱에 붙여넣으세요');
+  }
+
+  function setBaeminWhen(when) {
+    const order = FT.baeminOrder(baeminOpenId);
+    if (!order) return;
+    const next = String(when || '').trim();
+    const res = FT.updateBaeminOrder(baeminOpenId, { when: next });
+    if (!res.ok) { toast(res.error); return; }
+    toast(next ? '🕒 희망 시간을 ' + next + '(으)로 정했어요' : '희망 시간을 지웠어요');
+    renderBaeminSheet();
+    if (currentTab === 'shop') renderView();
+  }
+
   function openBaeminApp(fallback) {
     const url = fallback || 'https://www.baemin.com/';
     if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
@@ -1593,7 +2829,7 @@
   }
 
   /* =========================================================
-     🧭 여행 가이드북 (55개 코스 · 가족톡 공유 · 가족 캘린더)
+     🧭 여행 가이드북 (60개 코스 · 가족톡 공유 · 가족 캘린더)
      ========================================================= */
   const TRAVEL_CATS = [
     { id: 'all', label: '전체' },
@@ -1601,9 +2837,10 @@
     { id: 'overseas', label: '국외 여행' },
     { id: 'private-camping', label: '프라이빗 캠핑' },
     { id: 'kids', label: '아이와 함께' },
-    { id: 'cablecar', label: '케이블카' }
+    { id: 'cablecar', label: '케이블카' },
+    { id: 'train', label: '관광열차' }
   ];
-  const TRAVEL_EMOJI = { domestic: '🏞️', overseas: '✈️', 'private-camping': '🏕️', kids: '🧸', cablecar: '🚠' };
+  const TRAVEL_EMOJI = { domestic: '🏞️', overseas: '✈️', 'private-camping': '🏕️', kids: '🧸', cablecar: '🚠', train: '🚂' };
 
   function openTravel() {
     if (currentTab !== 'travel') travelPrevTab = currentTab;
@@ -1617,14 +2854,58 @@
     const counts = { all: 0 };
     TRAVEL_CATS.forEach(function (c) { if (c.id !== 'all') counts[c.id] = 0; });
     FT.travelCourses().forEach(function (c) {
+      if (FT.travelHidden(c.id)) return;
       counts.all += 1;
       if (counts[c.category] != null) counts[c.category] += 1;
     });
     return counts;
   }
 
+  /* ---- 여행 조건(인원·기간·이동수단) ---- */
+  const TRAVEL_PEOPLE = [
+    { id: 'all', label: '전체' }, { id: '2', label: '2인' },
+    { id: '3', label: '3인' }, { id: '4', label: '4인' }
+  ];
+  const TRAVEL_DURATIONS = [
+    { id: 'all', label: '전체' }, { id: 'day', label: '당일' },
+    { id: '1n2d', label: '1박2일' }, { id: '2n3d', label: '2박3일+' }
+  ];
+  const TRAVEL_MODES = [
+    { id: 'all', label: '전체' }, { id: 'car', label: '🚗 자차' },
+    { id: 'transit', label: '🚌 대중교통' }
+  ];
+
+  /* duration 문자열("1박 2일", "3박 4일" …)을 세 갈래로 묶는다 */
+  function travelDurationBucket(duration) {
+    const s = String(duration || '');
+    const m = s.match(/(\d+)\s*박/);
+    if (!m) return 'day';
+    const nights = Number(m[1]) || 0;
+    if (nights <= 0) return 'day';
+    if (nights === 1) return '1n2d';
+    return '2n3d';
+  }
+  function travelModeLabel(modeId) {
+    if (modeId === 'transit') return '대중교통';
+    if (modeId === 'car') return '자차';
+    return '이동수단';
+  }
+  function travelEstimatePeople() {
+    if (travelPeople === 'all') return 2;
+    return Number(travelPeople) || 2;
+  }
+  function travelEstimateMode(course) {
+    if (travelMode !== 'all') return travelMode;
+    return travelHasMode(course, 'transit') ? 'transit' : 'car';
+  }
+  function travelFilterActive() {
+    return travelPeople !== 'all' || travelDuration !== 'all' || travelMode !== 'all';
+  }
+
   function travelMatches(c) {
     if (travelCat !== 'all' && c.category !== travelCat) return false;
+    if (travelDuration !== 'all' && travelDurationBucket(c.duration) !== travelDuration) return false;
+    if (travelMode !== 'all' && !travelHasMode(c, travelMode)) return false;
     const q = travelQuery.trim().toLowerCase();
     if (!q) return true;
     const hay = [c.title, c.region, c.season, c.summary, c.category_label, (c.tags || []).join(' '),
@@ -1633,7 +2914,7 @@
   }
 
   function travelFiltered() {
-    return FT.travelCourses().filter(travelMatches);
+    return FT.travelCourses().filter(function (c) { return !FT.travelHidden(c.id) && travelMatches(c); });
   }
 
   /* ---- 코스별 예상 견적 (여행 가이드북과 같은 계산식) ---- */
@@ -1651,31 +2932,95 @@
     pool.sort(function (a, b) { return a.price - b.price; });
     return pool[0];
   }
-  function travelCalc(course, people, modeId) {
+
+  /* ---- 기간 (원래 일정 · 당일 · 1박2일 · 2박3일 · 3박4일) ---- */
+  const TRAVEL_DURATION_PICKS = [
+    { id: 'orig', label: '원래 일정', nights: null },
+    { id: 'day', label: '당일', nights: 0 },
+    { id: '1n2d', label: '1박 2일', nights: 1 },
+    { id: '2n3d', label: '2박 3일', nights: 2 },
+    { id: '3n4d', label: '3박 4일', nights: 3 }
+  ];
+  function travelBaseNights(course) {
+    const m = String((course && course.duration) || '').match(/(\d+)\s*박/);
+    return m ? (Number(m[1]) || 0) : 0;
+  }
+  function travelBaseDays(course) {
+    const m = String((course && course.duration) || '').match(/(\d+)\s*일/);
+    if (m) return Math.max(1, Number(m[1]) || 1);
+    return travelBaseNights(course) + 1;
+  }
+  function travelDurationOf(course, id) {
+    const baseNights = travelBaseNights(course);
+    const baseDays = travelBaseDays(course);
+    const pick = TRAVEL_DURATION_PICKS.filter(function (d) { return d.id === id; })[0];
+    const useOrig = !pick || pick.id === 'orig';
+    const nights = useOrig ? baseNights : pick.nights;
+    const days = nights + 1;
+    return {
+      id: useOrig ? 'orig' : pick.id,
+      label: useOrig ? (course.duration || (baseNights ? baseNights + '박 ' + (baseNights + 1) + '일' : '당일')) : pick.label,
+      nights: nights, days: days,
+      baseNights: baseNights, baseDays: baseDays,
+      changed: nights !== baseNights
+    };
+  }
+
+  function travelCalc(course, people, modeId, durationId) {
     const modes = travelModes(course);
     const mode = modes.filter(function (m) { return m.id === modeId; })[0];
     if (!mode) return null;
     const cb = course.cost_breakdown || {};
+    const dur = travelDurationOf(course, durationId);
+    const dayScale = dur.baseDays ? dur.days / dur.baseDays : 1;
     const lines = [];
-    function push(group, item) {
+    function push(group, item, scale) {
       const unit = item.unit || 'per_group';
       const qty = unit === 'per_person' ? people : 1;
-      lines.push({ group: group, label: item.label, unit: unit, qty: qty, price: item.price, amount: item.price * qty });
+      const amount = Math.round(item.price * qty * (scale == null ? 1 : scale));
+      lines.push({ group: group, label: item.label, unit: unit, qty: qty, price: item.price, amount: amount, scaled: !!scale && scale !== 1 });
     }
-    (mode.items || []).forEach(function (i) { push('이동', i); });
+    (mode.items || []).forEach(function (i) { push('이동', i); });      // 왕복 교통비는 기간과 상관없이 그대로
     const lod = travelLodging(course, people);
-    if (lod) lines.push({ group: '숙박', label: lod.label, unit: 'per_group', qty: 1, price: lod.price, amount: lod.price });
-    (cb.food_items || []).forEach(function (i) { push('식비', i); });
-    (cb.admission_items || []).forEach(function (i) { push('입장·주차', i); });
+    if (dur.nights > 0) {
+      if (lod && dur.baseNights > 0) {
+        const perNight = Math.round(lod.price / dur.baseNights);
+        lines.push({
+          group: '숙박', label: lod.label + (dur.nights !== dur.baseNights ? ' · ' + dur.nights + '박' : ''),
+          unit: 'per_group', qty: 1, price: perNight, amount: perNight * dur.nights,
+          scaled: dur.nights !== dur.baseNights
+        });
+      } else {
+        // 원래 당일 코스라 숙박 항목이 없는데 1박 이상을 고른 경우 — 합리적 추정치
+        const perNight = people >= 4 ? 160000 : 120000;
+        lines.push({
+          group: '숙박', label: '숙박(추가 추정) · 1박 ' + fmtWon(perNight) + '원',
+          unit: 'per_group', qty: 1, price: perNight, amount: perNight * dur.nights,
+          scaled: true, estimated: true
+        });
+      }
+    }
+    (cb.food_items || []).forEach(function (i) { push('식비', i, dayScale); });
+    (cb.admission_items || []).forEach(function (i) { push('입장·주차', i, dayScale); });
     const total = lines.reduce(function (s, l) { return s + l.amount; }, 0);
-    return { mode: mode, lodging: lod, lines: lines, total: total, perPerson: total / people };
+    return { mode: mode, lodging: lod, lines: lines, total: total, perPerson: total / people, duration: dur };
   }
-  function travelMainEstimate(course) {
-    const people = course.category === 'private-camping' ? 2 : 2;
-    const modeId = travelHasMode(course, 'transit') ? 'transit' : 'car';
-    const r = travelCalc(course, people, modeId);
+  function travelMainEstimate(course, opts) {
+    const o = opts || {};
+    const people = o.people || travelEstimatePeople();
+    const modeId = o.mode || travelEstimateMode(course);
+    if (!travelHasMode(course, modeId)) return null;
+    const r = travelCalc(course, people, modeId, o.durationId);
     if (!r) return null;
-    return { people: people, modeId: modeId, modeLabel: modeId === 'transit' ? '대중교통' : '자차', total: r.total };
+    return {
+      people: people, modeId: modeId, modeLabel: travelModeLabel(modeId),
+      total: r.total, perPerson: r.perPerson, duration: r.duration
+    };
+  }
+  /* 채팅 말풍선 카드는 여행 화면 필터와 상관없이 늘 같은 기본값(2인)으로 */
+  function travelDefaultEstimate(course) {
+    const modeId = travelHasMode(course, 'transit') ? 'transit' : 'car';
+    return travelMainEstimate(course, { people: 2, mode: modeId });
   }
 
   /* ---- 여행 화면 ---- */
@@ -1687,7 +3032,7 @@
       return '<div class="travel-view">' +
         '<div class="travel-empty">🧭 <b>여행 가이드북</b><br>' +
         (meta && meta.error === undefined && total === 0
-          ? '55개 코스를 불러오는 중이에요…'
+          ? '60개 코스를 불러오는 중이에요…'
           : '여행 코스를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.') +
         '</div></div>';
     }
@@ -1708,14 +3053,59 @@
         '<span class="travel-hero__emoji" aria-hidden="true">🧭</span>' +
       '</div>' +
       '<div class="travel-tabs" role="tablist" aria-label="여행 카테고리">' + tabs + '</div>' +
+      travelHiddenHTML() +
+      travelFiltersHTML() +
       '<div class="travel-search">' +
         '<svg viewBox="0 0 24 24" class="ico travel-search__ico"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8 20.5 20.5"/></svg>' +
         '<input id="travel-q" class="travel-search__input" type="search" placeholder="지역·테마 검색 (예: 강원, 바다, 케이블카)" ' +
           'aria-label="여행 코스 검색" value="' + esc(travelQuery) + '">' +
       '</div>' +
+      '<p class="travel-hint">💡 코스를 누르면 <b>기간·인원</b>을 내 일정에 맞게 바꿀 수 있어요.</p>' +
       '<p class="travel-count" id="travel-count">' + travelCountLabel() + '</p>' +
       '<div class="travel-list" id="travel-list">' + travelListHTML() + '</div>' +
       '<p class="travel-note">요금·영업시간은 코스별 확인일 기준이고, 숙소·식당 값은 날짜와 현장 사정에 따라 달라져요.</p>' +
+      '</div>';
+  }
+
+  /* 숨긴 코스 — 목록 위에서 하나씩·모두 되살리기 */
+  function travelHiddenHTML() {
+    const hiddenIds = (FT.state.travelPrefs && FT.state.travelPrefs.hidden) || [];
+    if (!hiddenIds.length) return '';
+    const rows = hiddenIds.map(function (id) {
+      const c = FT.travelCourse(id);
+      if (!c) return '';
+      return '<li><span>' + esc(FT.travelTitle(c)) + '</span>' +
+        '<button class="mini-act" type="button" data-act="travel-restore" data-id="' + esc(c.id) + '">되살리기</button></li>';
+    }).join('');
+    return '<details class="travel-hidden">' +
+        '<summary>🙈 숨긴 코스 ' + hiddenIds.length + '개 · 눌러서 되살리기</summary>' +
+        '<ul class="travel-hidden__list">' + rows + '</ul>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-act="travel-restore-all">모두 되살리기</button>' +
+      '</details>';
+  }
+
+  /* 코드 탭 아래 · 검색 위 선택 바 (인원 · 기간 · 이동수단) */
+  function travelFiltersHTML() {
+    function row(kind, label, options, current, extra) {
+      const chips = options.map(function (o) {
+        const on = o.id === current;
+        return '<button class="travel-filter__chip' + (on ? ' is-active' : '') + '" type="button" ' +
+          'data-act="travel-filter" data-kind="' + kind + '" data-id="' + o.id + '" ' +
+          'aria-pressed="' + on + '">' + esc(o.label) + '</button>';
+      }).join('');
+      return '<div class="travel-filter__row"><span class="travel-filter__label">' + label + '</span>' +
+        '<div class="travel-filter__chips">' + chips + (extra || '') + '</div></div>';
+    }
+    const reset = travelFilterActive()
+      ? '<div class="travel-filter__foot">' +
+          '<button class="travel-filter__reset" type="button" data-act="travel-filter-reset">조건 지우기</button>' +
+        '</div>'
+      : '';
+    return '<div class="travel-filters" aria-label="여행 조건">' +
+      row('people', '👥 인원', TRAVEL_PEOPLE, travelPeople) +
+      row('duration', '🗓 기간', TRAVEL_DURATIONS, travelDuration) +
+      row('mode', '🚗 이동', TRAVEL_MODES, travelMode) +
+      reset +
       '</div>';
   }
 
@@ -1728,22 +3118,29 @@
   function travelListHTML() {
     const list = travelFiltered();
     if (!list.length) {
-      return '<div class="travel-empty">🔍 조건에 맞는 코스가 없어요.<br><span>다른 지역이나 테마로 찾아보세요.</span></div>';
+      const hint = travelDuration !== 'all'
+        ? '이 기간에 맞는 코스가 아직 없어요.<br><span>다른 기간을 골라 보세요.</span>'
+        : travelMode !== 'all'
+          ? '이 이동수단으로 갈 수 있는 코스가 없어요.<br><span>다른 이동수단을 골라 보세요.</span>'
+          : '조건에 맞는 코스가 없어요.<br><span>다른 지역이나 테마로 찾아보세요.</span>';
+      return '<div class="travel-empty">🔍 ' + hint + '</div>';
     }
     return list.map(travelCardItemHTML).join('');
   }
 
   function travelCardItemHTML(c) {
     const est = travelMainEstimate(c);
+    const memo = FT.travelMemo(c.id);
     return '<button class="travel-card" type="button" data-act="travel-course" data-id="' + esc(c.id) + '" ' +
-      'data-cat="' + esc(c.category) + '" aria-label="' + esc(c.title) + ' 상세 보기">' +
+      'data-cat="' + esc(c.category) + '" aria-label="' + esc(FT.travelTitle(c)) + ' 상세 보기">' +
       '<span class="travel-card__top">' +
         '<em class="travel-cat is-' + esc(c.category) + '">' + (TRAVEL_EMOJI[c.category] || '🧭') + ' ' + esc(c.category_label || '') + '</em>' +
         '<span class="travel-card__dur">' + esc(c.duration || '') + '</span>' +
       '</span>' +
-      '<b class="travel-card__title">' + esc(c.title) + '</b>' +
+      '<b class="travel-card__title">' + esc(FT.travelTitle(c)) + '</b>' +
       '<span class="travel-card__region">📍 ' + esc(c.region || '') + (c.season ? ' · ' + esc(c.season) : '') + '</span>' +
       '<span class="travel-card__summary">' + esc(c.summary || '') + '</span>' +
+      (memo ? '<span class="travel-card__memo">📝 ' + esc(memo) + '</span>' : '') +
       (c.tags && c.tags.length
         ? '<span class="travel-card__tags">' + c.tags.slice(0, 4).map(function (t) { return '<i>#' + esc(t) + '</i>'; }).join('') + '</span>'
         : '') +
@@ -1766,23 +3163,34 @@
     });
   }
 
+  /* 조건 칩만 다시 칠한다 (목록 스크롤·검색어를 건드리지 않는다) */
+  function renderTravelFilters() {
+    const box = $('#view .travel-filters');
+    if (!box) return;
+    box.outerHTML = travelFiltersHTML();
+  }
+
   /* ---- 코스 상세 시트 ---- */
   function openTravelCourse(courseId) {
     const course = FT.travelCourse(courseId);
     if (!course) { toast('여행 코스를 찾을 수 없어요'); return; }
     travelOpenId = course.id;
+    travelDurationId = 'orig';
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 3);
-    travelForm = { roomId: FT.familyRoomId(), date: FT_ymd(tomorrow) };
+    travelForm = { roomId: FT.familyRoomId(), date: FT_ymd(tomorrow), durationId: 'orig', noteTitle: '', noteMemo: '' };
     renderTravelSheet();
+    if (el.travelBody) el.travelBody.scrollTop = 0;
     openSheet(el.travelSheet);
   }
 
   function renderTravelSheet() {
     const course = FT.travelCourse(travelOpenId);
     if (!course) return;
+    const y = el.travelBody ? el.travelBody.scrollTop : 0;
     $('#travel-title').textContent = '🧭 ' + (course.category_label || '여행 코스');
     el.travelBody.innerHTML = travelSheetHTML(course);
+    if (el.travelBody) el.travelBody.scrollTop = y;
   }
 
   function travelSheetHTML(c) {
@@ -1814,12 +3222,16 @@
         }).join('') + '</ol></div>';
     }).join('');
 
+    const dur = travelDurationOf(c, travelDurationId);
+    const pref = FT.travelPref(c.id) || {};
+    const hidden = FT.travelHidden(c.id);
     return '<div class="tv-head">' +
-        '<h3 class="tv-title">' + esc(c.title) + '</h3>' +
+        '<h3 class="tv-title">' + esc(FT.travelTitle(c)) + '</h3>' +
         '<p class="tv-meta">📍 ' + esc(c.region || '') + (c.season ? ' · ' + esc(c.season) : '') +
           ' · ' + esc(c.duration || '') + '</p>' +
         '<div class="tv-tags">' + (c.tags || []).map(function (t) { return '<span>#' + esc(t) + '</span>'; }).join('') + '</div>' +
         (c.private_badge ? '<p class="tv-badge">🔒 ' + esc(c.private_badge) + '</p>' : '') +
+        (FT.travelMemo(c.id) ? '<p class="tv-mymemo">📝 ' + esc(FT.travelMemo(c.id)) + '</p>' : '') +
       '</div>' +
       '<p class="tv-summary">' + esc(c.summary || '') + '</p>' +
 
@@ -1831,6 +3243,7 @@
       '<section class="tv-section"><h4>일정 ' + esc(c.duration || '') + '</h4>' + itinerary + '</section>' +
 
       '<section class="tv-section"><h4>예상 견적 <span class="tv-sub">숙박 포함 · 확인일 ' + esc(c.verified_at || '') + '</span></h4>' +
+        travelPickHTML(c) +
         travelCostGridHTML(c) +
         '<p class="tv-note">숙박은 인원에 맞는 가장 저렴한 상품으로 계산했어요. 식비·입장료 추정치가 포함되어 실제 결제액과 다를 수 있어요.</p>' +
       '</section>' +
@@ -1840,11 +3253,27 @@
           c.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></section>'
         : '') +
 
+      '<section class="tv-section tv-mine">' +
+        '<h4>내 메모</h4>' +
+        '<p class="tv-sub">제목·메모를 내 식으로 바꿔 둘 수 있어요. 가족에게 공유할 때도 이 제목으로 나가요.</p>' +
+        '<input id="travel-note-title" class="pay-input" type="text" maxlength="40" value="' + esc(pref.title || '') + '" ' +
+          'placeholder="' + esc(c.title) + '" aria-label="내 코스 제목">' +
+        '<textarea id="travel-note-memo" class="pay-input edit-text" rows="3" maxlength="400" ' +
+          'placeholder="예: 유모차 필요 · 점심은 순두부집" aria-label="내 여행 메모">' + esc(pref.memo || '') + '</textarea>' +
+        '<button class="btn btn--primary btn--sm" type="button" data-tact="travel-save-note">메모 저장</button>' +
+        '<div class="tv-mine__foot">' +
+          (hidden
+            ? '<button class="btn btn--ghost btn--sm" type="button" data-tact="travel-show">👀 목록에 다시 보이기</button>'
+            : '<button class="btn btn--ghost btn--sm" type="button" data-tact="travel-hide">🙈 목록에서 숨기기</button>') +
+        '</div>' +
+      '</section>' +
+
       '<section class="tv-section tv-actions">' +
         '<h4>가족과 함께 쓰기</h4>' +
         '<p class="tv-actions__label">💬 어느 방에 보낼까요</p>' +
         '<div class="travel-rooms">' + roomChips + '</div>' +
-        '<button class="btn btn--primary tv-btn" type="button" data-tact="travel-share">💬 가족톡에 공유</button>' +
+        '<button class="btn btn--primary tv-btn" type="button" data-tact="travel-share">💬 가족톡에 공유' +
+          (dur.changed ? ' (' + esc(dur.label) + ' 기준)' : '') + '</button>' +
         '<p class="tv-actions__label">📅 출발 날짜를 고르면 가족 캘린더에 일정이 들어가요</p>' +
         '<input id="travel-date" class="pay-input" type="date" value="' + esc(travelForm.date) + '" aria-label="출발 날짜">' +
         (existing
@@ -1854,20 +3283,73 @@
       '</section>';
   }
 
+  /* 상세 시트 — 지금 고른 기간·인원·이동수단으로 계산한 총액/1인당 (3인·다른 기간도 여기서 바로) */
+  function travelPickHTML(c) {
+    const people = travelEstimatePeople();
+    const modeId = travelEstimateMode(c);
+    const dur = travelDurationOf(c, travelDurationId);
+    const r = travelCalc(c, people, modeId, travelDurationId);
+    const peopleChips = [2, 3, 4].map(function (n) {
+      const on = people === n;
+      return '<button class="tv-pick__chip' + (on ? ' is-active' : '') + '" type="button" ' +
+        'data-tpeople="' + n + '" aria-pressed="' + on + '">' + n + '인</button>';
+    }).join('');
+    const modeChips = ['car', 'transit'].map(function (id) {
+      const has = travelHasMode(c, id);
+      const on = has && modeId === id;
+      return '<button class="tv-pick__chip' + (on ? ' is-active' : '') + (has ? '' : ' is-off') + '" type="button" ' +
+        'data-tmode="' + id + '"' + (has ? '' : ' disabled') + ' aria-pressed="' + on + '">' +
+        (id === 'car' ? '🚗 자차' : '🚌 대중교통') + '</button>';
+    }).join('');
+    const durChips = TRAVEL_DURATION_PICKS.map(function (d) {
+      const on = dur.id === d.id;
+      return '<button class="tv-pick__chip tv-dur__chip' + (on ? ' is-active' : '') + '" type="button" ' +
+        'data-tdur="' + d.id + '" aria-pressed="' + on + '">' + esc(d.label) + '</button>';
+    }).join('');
+    return '<div class="tv-pick">' +
+        '<div class="tv-pick__bar">' +
+          '<span class="tv-pick__sum">' +
+            (r
+              ? '<b>' + esc(dur.label) + ' · ' + people + '인 · ' + travelModeLabel(modeId) + '</b> ' + FT.fmtWon(Math.round(r.total)) + '원 ' +
+                '<em>1인 ' + FT.fmtWon(Math.round(r.perPerson)) + '원</em>'
+              : '이 이동수단으로는 계산할 수 없어요') +
+          '</span>' +
+        '</div>' +
+        '<p class="tv-pick__label">🗓 기간</p>' +
+        '<div class="tv-dur">' + durChips + '</div>' +
+        (dur.changed
+          ? '<p class="tv-pick__note">왕복 교통비는 유지하고 숙박·식비를 ' +
+            (dur.nights ? dur.nights + '박 ' + dur.days + '일' : '당일') + ' 기준으로 환산했어요.' +
+            (r && r.lines.some(function (l) { return l.estimated; })
+              ? ' 숙박은 1박 ' + (people >= 4 ? '16만' : '12만') + '원으로 추정했어요.' : '') +
+            '</p>'
+          : '') +
+        '<p class="tv-pick__label">👥 인원 · 🚗 이동</p>' +
+        '<div class="tv-pick__chips">' + peopleChips + '<i></i>' + modeChips + '</div>' +
+      '</div>';
+  }
+
   function travelCostGridHTML(c) {
     const hasTransit = travelHasMode(c, 'transit');
     const hasCar = travelHasMode(c, 'car');
+    const selPeople = travelPeople === 'all' ? 0 : Number(travelPeople);
     function cell(people, modeId, has) {
       if (!has) return '<span class="tv-cost__na">—</span>';
-      const r = travelCalc(c, people, modeId);
+      const r = travelCalc(c, people, modeId, travelDurationId);
       if (!r) return '<span class="tv-cost__na">—</span>';
       return '<b>' + FT.fmtWon(Math.round(r.total)) + '원</b><em>1인 ' + FT.fmtWon(Math.round(r.perPerson)) + '원</em>';
     }
-    return '<table class="tv-cost"><thead><tr><th></th><th>대중교통</th><th>자차</th></tr></thead><tbody>' +
-      '<tr><th>2인</th><td data-mode="transit" data-people="2">' + cell(2, 'transit', hasTransit) + '</td>' +
-        '<td data-mode="car" data-people="2">' + cell(2, 'car', hasCar) + '</td></tr>' +
-      '<tr><th>4인</th><td data-mode="transit" data-people="4">' + cell(4, 'transit', hasTransit) + '</td>' +
-        '<td data-mode="car" data-people="4">' + cell(4, 'car', hasCar) + '</td></tr>' +
+    function tdClass(people, modeId) {
+      const pick = selPeople === people && (travelMode === 'all' || travelMode === modeId);
+      return pick ? ' class="is-picked"' : '';
+    }
+    const dur = travelDurationOf(c, travelDurationId);
+    return '<p class="tv-cost__dur">🗓 ' + esc(dur.label) + ' 기준</p>' +
+      '<table class="tv-cost"><thead><tr><th></th><th>대중교통</th><th>자차</th></tr></thead><tbody>' +
+      '<tr><th>2인</th><td' + tdClass(2, 'transit') + ' data-mode="transit" data-people="2">' + cell(2, 'transit', hasTransit) + '</td>' +
+        '<td' + tdClass(2, 'car') + ' data-mode="car" data-people="2">' + cell(2, 'car', hasCar) + '</td></tr>' +
+      '<tr><th>4인</th><td' + tdClass(4, 'transit') + ' data-mode="transit" data-people="4">' + cell(4, 'transit', hasTransit) + '</td>' +
+        '<td' + tdClass(4, 'car') + ' data-mode="car" data-people="4">' + cell(4, 'car', hasCar) + '</td></tr>' +
       '</tbody></table>' +
       (!hasTransit ? '<p class="tv-note">이 코스는 자차 이동 기준으로 짜여 있어 대중교통 견적이 없어요.</p>' : '') +
       (!hasCar ? '<p class="tv-note">이 코스는 대중교통 기준으로 짜여 있어 자차 견적이 없어요.</p>' : '');
@@ -1880,10 +3362,20 @@
     readTravelInputs();
     const roomId = travelForm.roomId || FT.familyRoomId();
     const room = FT.getRoom(roomId);
-    const res = FT.sendTravel(roomId, course.id);
+    const dur = travelDurationOf(course, travelDurationId);
+    const people = travelEstimatePeople();
+    const modeId = travelEstimateMode(course);
+    const est = travelCalc(course, people, modeId, travelDurationId);
+    const res = FT.sendTravel(roomId, course.id, {
+      durationLabel: dur.changed ? dur.label : '',
+      nights: dur.nights, days: dur.days,
+      estimateTotal: est ? est.total : null,
+      people: people, modeLabel: travelModeLabel(modeId)
+    });
     if (!res.ok) { toast(res.error); return; }
     closeSheets();
-    toast('💬 ' + FT.roomTitle(room) + '에 여행 코스를 보냈어요');
+    toast('💬 ' + FT.roomTitle(room) + '에 여행 코스를 보냈어요' +
+      (dur.changed ? ' · ' + dur.label + ' 기준' : ''));
   }
 
   function readTravelInputs() {
@@ -1891,16 +3383,32 @@
     if (dateEl && dateEl.value) travelForm.date = dateEl.value;
   }
 
+  function saveTravelNote() {
+    const course = FT.travelCourse(travelOpenId);
+    if (!course) return;
+    const titleEl = $('#travel-note-title');
+    const memoEl = $('#travel-note-memo');
+    const res = FT.updateTravelNote(course.id, {
+      title: titleEl ? titleEl.value : '',
+      memo: memoEl ? memoEl.value : ''
+    });
+    if (!res.ok) { toast(res.error); return; }
+    toast('내 메모를 저장했어요');
+    renderTravelSheet();
+    renderTravelList();
+  }
+
   function addTravelToCalendar() {
     const course = FT.travelCourse(travelOpenId);
     if (!course) { toast('여행 코스를 찾을 수 없어요'); return; }
     readTravelInputs();
+    const dur = travelDurationOf(course, travelDurationId);
     const res = FT.addCalendarEvent({
-      title: course.title,
+      title: FT.travelTitle(course) + (dur.changed ? ' (' + dur.label + ')' : ''),
       date: travelForm.date,
       time: '09:00',
       place: course.region || '',
-      memo: (course.category_label || '여행') + ' · ' + (course.duration || '') + ' · 가족 여행 가이드북 코스',
+      memo: (course.category_label || '여행') + ' · ' + dur.label + ' · 가족 여행 가이드북 코스',
       sourceCourseId: course.id
     });
     if (!res.ok) { toast(res.error); return; }
@@ -1913,8 +3421,12 @@
   function travelCardHTML(m) {
     const travel = m.travel || {};
     const course = FT.travelCourse(travel.courseId);
-    const est = course ? travelMainEstimate(course) : null;
-    const title = course ? course.title : (m.text || '여행 코스');
+    const est = course ? travelDefaultEstimate(course) : null;
+    const title = course ? FT.travelTitle(course) : (m.text || '여행 코스');
+    const durLabel = travel.durationLabel || (course ? course.duration : '');
+    const people = travel.people || (est ? est.people : 2);
+    const modeLabel = travel.modeLabel || (est ? est.modeLabel : '');
+    const total = travel.estimateTotal != null ? travel.estimateTotal : (est ? est.total : null);
     if (!course) {
       return '<div class="tv-card is-void"><div class="tv-card__head">🧭 여행 가이드북</div>' +
         '<b class="tv-card__title">' + esc(title) + '</b>' +
@@ -1923,16 +3435,21 @@
     return '<div class="tv-card" data-act="open-travel-course" data-id="' + esc(course.id) + '" role="button" tabindex="0">' +
       '<div class="tv-card__head">🧭 가족 여행 가이드북<em>' + esc(course.category_label || '') + '</em></div>' +
       '<b class="tv-card__title">' + esc(title) + '</b>' +
-      '<p class="tv-card__meta">📍 ' + esc(course.region || '') + ' · ' + esc(course.duration || '') + '</p>' +
-      (est ? '<div class="tv-card__cost"><span>' + est.people + '인 · ' + est.modeLabel + ' 예상</span>' +
-        '<b>' + FT.fmtWon(est.total) + '원</b></div>' : '') +
+      '<p class="tv-card__meta">📍 ' + esc(course.region || '') + ' · ' + esc(durLabel) + '</p>' +
+      (travel.durationLabel
+        ? '<p class="tv-card__adjusted">🗓 ' + esc(travel.durationLabel) + ' 일정으로 조정 · 숙박·식비 환산</p>' : '') +
+      (total != null
+        ? '<div class="tv-card__cost"><span>' + people + '인 · ' + esc(modeLabel) + ' 예상</span>' +
+          '<b>' + FT.fmtWon(Math.round(total)) + '원</b></div>' : '') +
       '<button class="tv-card__open" type="button" data-act="open-travel-course" data-id="' + esc(course.id) + '">코스 자세히 보기 ›</button></div>';
   }
 
   /* ---------------- 채팅방 ---------------- */
-  function openRoom(roomId) {
+  function openRoom(roomId, opts) {
     const room = FT.getRoom(roomId);
     if (!room) return;
+    if (selectMode) exitSelectMode();
+    const focusInput = !(opts && opts.focus === false);
     currentRoomId = roomId;
     replyTargetId = null;
     cancelReply();
@@ -1944,11 +3461,16 @@
     renderPinnedBanner();
     renderMessages(true);
     FT.markRead(roomId);
+    scheduleBadgeSync(roomId);
     updateTabbar();
-    setTimeout(function () { scrollToBottom(); el.msgInput.focus({ preventScroll: true }); }, 60);
+    // 앱을 다시 열어 마지막 방으로 들어올 때는 키보드를 올리지 않는다
+    if (focusInput) setTimeout(function () { scrollToBottom(); el.msgInput.focus({ preventScroll: true }); }, 60);
+    else setTimeout(scrollToBottom, 60);
+    saveLastView();
   }
 
   function closeRoom() {
+    if (selectMode) exitSelectMode();
     el.chat.classList.remove('is-open');
     el.chat.setAttribute('aria-hidden', 'true');
     currentRoomId = null;
@@ -1957,6 +3479,7 @@
     hideStickerPanel();
     setTimeout(function () { if (!currentRoomId) el.chat.hidden = true; }, 260);
     renderView();
+    saveLastView();
   }
 
   function renderChatHeader() {
@@ -2027,7 +3550,8 @@
 
   function messageHTML(m, prev, group) {
     const mine = m.senderId === FT.myId();
-    const sender = memberById(m.senderId);
+    // 구성원에서 빠진 가족이 보낸 지난 메시지도 이름·아바타가 비지 않게 (나간 가족)
+    const sender = memberById(m.senderId) || { name: '가족', color: '#9AA6B2' };
     const seq = prev && prev.senderId === m.senderId && !prev.deleted && !m.deleted &&
       (m.createdAt - prev.createdAt < 180000) && FT.sameDay(prev.createdAt, m.createdAt);
     const showAvatar = !mine && !seq;
@@ -2069,6 +3593,7 @@
 
     const unread = mine ? FT.unreadForMessage(m) : 0;
     const meta = '<div class="msg__meta"><span>' + FT.fmtTime(m.createdAt) + '</span>' +
+      (m.editedAt ? '<span class="msg__edited">(수정됨)</span>' : '') +
       (unread > 0 ? '<span class="msg__unread">' + unread + '</span>' : '') + '</div>';
 
     const pinned = FT.state.pins[m.roomId] === m.id;
@@ -2077,9 +3602,10 @@
     if (seq) classes.push('msg--seq');
     if (pinned) classes.push('msg--pinned');
     if (m.deleted) classes.push('msg--deleted');
+    if (selectMode && !m.deleted && selectedIds.has(m.id)) classes.push('is-picked');
 
     let schedBtn = '';
-    if (!m.deleted && m.type === 'text' && m.text) {
+    if (!selectMode && !m.deleted && m.type === 'text' && m.text) {
       const parsed = FT.detectSchedule(m.text);
       if (parsed) {
         const done = FT.calendarFor(m.id);
@@ -2091,7 +3617,7 @@
     }
 
     let shopBtn = '';
-    if (!m.deleted && (m.type === 'text' || m.type === 'link')) {
+    if (!selectMode && !m.deleted && (m.type === 'text' || m.type === 'link')) {
       const cUrl = FT.coupangLink(m.text) || FT.coupangLink((m.link || {}).url || '');
       if (cUrl) {
         const inCart = FT.shoppingItemForMessage(m.id);
@@ -2101,11 +3627,15 @@
       }
     }
 
-    return '<div class="' + classes.join(' ') + '" data-id="' + m.id + '">' +
+    const picker = selectMode && !m.deleted
+      ? '<span class="msg-pick' + (selectedIds.has(m.id) ? ' is-on' : '') + '" aria-hidden="true">' +
+        (selectedIds.has(m.id) ? '✓' : '') + '</span>'
+      : '';
+    return '<div class="' + classes.join(' ') + '" data-id="' + m.id + '">' + picker +
       (!mine ? '<div class="msg__avatar' + (showAvatar ? '' : ' is-hidden') + '">' +
         (showAvatar ? avatarHTML(sender, 'avatar--sm') : avatarHTML(sender, 'avatar--sm')) + '</div>' : '') +
       '<div class="msg__body">' +
-        (showName ? '<span class="msg__sender">' + esc(sender ? sender.name : '') + '</span>' : '') +
+        (showName ? '<span class="msg__sender">' + esc(sender.name) + '</span>' : '') +
         '<div class="msg__line">' + content + meta + '</div>' +
         schedBtn +
         shopBtn +
@@ -2117,7 +3647,7 @@
     const order = FT.baeminFor(m);
     if (!order) {
       return '<div class="bm-card is-void"><div class="bm-card__head">🛵 배민 공동 주문판</div>' +
-        '<p class="bm-card__store">주문판을 찾을 수 없어요</p></div>';
+        '<p class="bm-card__store">삭제된 주문판이에요</p></div>';
     }
     const total = FT.baeminTotal(order);
     const totals = FT.baeminMemberTotals(order);
@@ -2128,14 +3658,139 @@
         (closed ? '마감' : '주문 중') + '</em></div>' +
       '<b class="bm-card__title">' + esc(order.title) + '</b>' +
       (order.store ? '<p class="bm-card__store">🏪 ' + esc(order.store) + '</p>' : '') +
+      (order.when ? '<p class="bm-card__memo">🕒 ' + esc(order.when) + '</p>' : '') +
       (order.note ? '<p class="bm-card__memo">⏰ ' + esc(order.note) + '</p>' : '') +
       '<div class="bm-card__total">' + FT.fmtWon(total) + '<span>원</span><em>' + totals.length + '명 · ' + qty + '개</em></div>' +
       '<ul class="bm-card__people">' + totals.map(function (t) {
         const who = memberById(t.memberId);
         return '<li><span>' + esc(who ? who.name : '가족') + '</span><b>' + FT.fmtWon(t.amount) + '원</b></li>';
       }).join('') + '</ul>' +
+      (order.link
+        ? '<a class="bm-card__open is-link" href="' + esc(order.link) + '" target="_blank" rel="noopener noreferrer">🛵 함께주문 열기</a>'
+        : '') +
       '<button class="bm-card__open" type="button" data-act="open-baemin" data-id="' + order.id + '">' +
-        (closed ? '주문 내역 보기' : '메뉴 담으러 가기') + '</button></div>';
+        (closed ? '주문 내역 보기' : '➕ 메뉴 담으러 가기') + '</button></div>';
+  }
+
+  /* ---------------- 여러 개 선택 삭제 ---------------- */
+  function selectableMessages() {
+    return FT.messagesOf(currentRoomId).filter(function (m) { return !m.deleted; });
+  }
+  function enterSelectMode(firstId) {
+    if (!currentRoomId) return;
+    selectMode = true;
+    selectConfirming = false;
+    selectedIds.clear();
+    if (firstId) selectedIds.add(firstId);
+    el.chat.classList.add('is-selecting');
+    el.selectBar.hidden = false;
+    renderMessages(false);
+    renderSelectBar();
+  }
+  function exitSelectMode() {
+    selectMode = false;
+    selectConfirming = false;
+    selectedIds.clear();
+    if (el.chat) el.chat.classList.remove('is-selecting');
+    if (el.selectBar) el.selectBar.hidden = true;
+    if (currentRoomId) renderMessages(false);
+  }
+  function toggleSelect(messageId) {
+    if (!selectMode) return;
+    if (selectedIds.has(messageId)) selectedIds.delete(messageId);
+    else selectedIds.add(messageId);
+    selectConfirming = false;
+    const row = el.messages.querySelector('.msg[data-id="' + messageId + '"]');
+    if (row) {
+      row.classList.toggle('is-picked', selectedIds.has(messageId));
+      const pick = row.querySelector('.msg-pick');
+      if (pick) {
+        pick.classList.toggle('is-on', selectedIds.has(messageId));
+        pick.textContent = selectedIds.has(messageId) ? '✓' : '';
+      }
+    }
+    renderSelectBar();
+  }
+  function renderSelectBar() {
+    if (!el.selectBar) return;
+    const n = selectedIds.size;
+    const count = $('#select-count');
+    const hint = $('#select-hint');
+    const btns = el.selectBar.querySelector('.select-bar__btns');
+    if (count) count.textContent = n + '개 선택됨';
+    if (hint) hint.textContent = selectConfirming
+      ? n + '개의 메시지를 삭제할까요?'
+      : '말풍선을 눌러 고르세요';
+    if (!btns) return;
+    if (selectConfirming) {
+      btns.innerHTML =
+        '<button class="select-btn is-danger" type="button" data-sel="confirm">' + n + '개 삭제</button>' +
+        '<button class="select-btn" type="button" data-sel="back">취소</button>';
+    } else {
+      btns.innerHTML =
+        '<button class="select-btn" type="button" data-sel="all">전체 선택</button>' +
+        '<button class="select-btn is-danger" type="button" data-sel="delete"' + (n ? '' : ' disabled') + '>삭제</button>' +
+        '<button class="select-btn" type="button" data-sel="cancel">취소</button>';
+    }
+    el.selectBar.classList.toggle('is-confirming', selectConfirming);
+  }
+  function handleSelectBar(act) {
+    if (act === 'cancel') { exitSelectMode(); return; }
+    if (act === 'back') { selectConfirming = false; renderSelectBar(); return; }
+    if (act === 'all') {
+      const list = selectableMessages();
+      if (selectedIds.size === list.length) selectedIds.clear();
+      else list.forEach(function (m) { selectedIds.add(m.id); });
+      selectConfirming = false;
+      renderMessages(false);
+      renderSelectBar();
+      return;
+    }
+    if (act === 'delete') {
+      if (!selectedIds.size) return;
+      selectConfirming = true;
+      renderSelectBar();
+      return;
+    }
+    if (act === 'confirm') {
+      const ids = Array.from(selectedIds);
+      const res = FT.deleteMessages(ids);
+      exitSelectMode();
+      toast(res.count ? res.count + '개의 메시지를 삭제했어요' : '삭제할 메시지가 없어요');
+    }
+  }
+
+  /* ---------------- 내 메시지 수정 ---------------- */
+  function openEditMessageSheet(messageId) {
+    const msg = FT.state.messages.find(function (m) { return m.id === messageId; });
+    if (!msg) return;
+    if (msg.type !== 'text' && msg.type !== 'photo') { toast('이 메시지는 글을 고칠 수 없어요'); return; }
+    editMessageId = messageId;
+    $('#edit-title').textContent = msg.type === 'photo' ? '✏️ 사진 메모 수정' : '✏️ 메시지 수정';
+    el.editBody.innerHTML = editMessageSheetHTML(msg);
+    openSheet(el.editSheet);
+  }
+  function editMessageSheetHTML(msg) {
+    const isPhoto = msg.type === 'photo';
+    return '<p class="pay-form__note" style="margin-top:0">' +
+        (isPhoto ? '사진에 붙은 메모를 고쳐요.' : '내가 보낸 글만 고칠 수 있어요. 고치면 (수정됨) 표시가 붙어요.') + '</p>' +
+      '<div class="pay-form__group">' +
+        '<p class="pay-form__label">' + (isPhoto ? '사진 메모' : '내용') + '</p>' +
+        '<textarea id="edit-text" class="pay-input edit-text" rows="4" maxlength="' + (isPhoto ? 300 : 1000) + '" ' +
+          'placeholder="' + (isPhoto ? '사진에 남길 메모 (비워도 돼요)' : '메시지 내용') + '" aria-label="수정할 내용">' +
+          esc(msg.text || '') + '</textarea>' +
+      '</div>' +
+      '<button class="btn btn--primary pay-submit" type="button" data-act="save-edit">저장</button>' +
+      (isPhoto ? '<button class="btn btn--ghost pay-submit is-danger-ghost" type="button" data-act="del-photo">🗑 사진 삭제</button>' : '');
+  }
+  function submitEditMessage() {
+    const box = $('#edit-text');
+    if (!box || !editMessageId) return;
+    const res = FT.updateMessage(editMessageId, { text: box.value });
+    if (!res.ok) { toast(res.error); return; }
+    closeSheets();
+    toast(res.changed ? '메시지를 고쳤어요' : '바뀐 내용이 없어요');
+    if (currentRoomId) renderMessages(false);
   }
 
   /* ---------------- 메시지 액션 ---------------- */
@@ -2158,6 +3813,11 @@
       html += '<button class="action-item" type="button" data-action="pin">' + ICON.pin +
         (isPinned ? '공지 고정 해제' : '공지로 고정') + '</button>';
       if (canCopy) html += '<button class="action-item" type="button" data-action="copy">' + ICON.copy + '복사</button>';
+      if (msg.senderId === FT.myId() && (msg.type === 'text' || msg.type === 'photo')) {
+        html += '<button class="action-item" type="button" data-action="edit">✏️ ' +
+          (msg.type === 'photo' ? '사진 메모 수정' : '메시지 수정') + '</button>';
+      }
+      html += '<button class="action-item" type="button" data-action="multi">☑️ 여러 개 선택 삭제</button>';
     }
     html += '<button class="action-item action-item--danger" type="button" data-action="delete">' + ICON.trash + '삭제</button>';
     el.actionList.innerHTML = html;
@@ -2187,6 +3847,10 @@
     } else if (action === 'delete') {
       FT.deleteMessage(msg.id);
       toast('메시지를 삭제했어요');
+    } else if (action === 'edit') {
+      setTimeout(function () { openEditMessageSheet(msg.id); }, 270);
+    } else if (action === 'multi') {
+      enterSelectMode(msg.id);
     }
   }
 
@@ -2417,19 +4081,341 @@
     el.btnSticker.classList.remove('is-active');
   }
 
+  /* ---------------- 가족 알림(웹 푸시) ---------------- */
+  function pushSupported() {
+    return !!(window.FTPush && FTPush.isSupported() &&
+      typeof FT.familyId === 'function' && FT.familyId());
+  }
+  function pushOn() {
+    return !!(window.FTPush && FTPush.permission() === 'granted');
+  }
+  function pushStateLabel() {
+    if (!window.FTPush || !FTPush.isSupported()) return '지원 안 됨';
+    if (FTPush.isIOS() && !FTPush.isStandalone()) return '홈 화면 추가 필요';
+    return pushOn() ? '켜짐' : '꺼짐';
+  }
+  function pushNote() {
+    if (!window.FTPush) return '';
+    if (!FTPush.isSupported()) return '이 브라우저는 알림을 지원하지 않아요.';
+    if (FTPush.isIOS() && !FTPush.isStandalone()) return '아이폰은 사파리에서 홈 화면에 추가한 뒤 그 아이콘으로 열면 알림을 켤 수 있어요.';
+    if (FTPush.permission() === 'denied') return '브라우저 설정에서 이 사이트의 알림을 허용한 뒤 다시 켜 주세요.';
+    return '';
+  }
+  function pushCardHTML() {
+    if (!pushSupported() || pushOn()) return '';
+    return '<section class="invite-card push-card">' +
+      '<div class="invite-card__head">🔔 가족 알림</div>' +
+      '<p class="invite-card__help">알림을 켜면 앱을 닫아 두어도 가족이 보낸 메시지가 휴대폰으로 와요.</p>' +
+      '<button class="btn btn--primary btn--sm" type="button" data-act="enable-push">알림 켜기</button>' +
+      '</section>';
+  }
+  function syncPushContext() {
+    if (!window.FTPush) return;
+    const me = FT.me();
+    FTPush.setContext({
+      familyId: typeof FT.familyId === 'function' ? FT.familyId() : null,
+      memberId: FT.myId(),
+      name: me ? me.name : ''
+    });
+  }
+  async function enablePush() {
+    if (!window.FTPush) return;
+    syncPushContext();
+    const res = await FTPush.enable();
+    if (!res || !res.ok) { toast((res && res.error) || '알림을 켜지 못했어요'); renderView(); return; }
+    toast('가족 알림을 켰어요');
+    renderView();
+  }
+  async function togglePush() {
+    if (!window.FTPush) return;
+    if (pushOn()) {
+      await FTPush.disable();
+      toast('가족 알림을 껐어요');
+    } else {
+      const res = await FTPush.enable();
+      if (!res || !res.ok) toast((res && res.error) || '알림을 켜지 못했어요');
+      else toast('가족 알림을 켰어요');
+    }
+    if (openSheetEl === el.settingsSheet) refreshSettings();
+    if (currentTab === 'family') renderView();
+  }
+
+  /* 설정 → 알림 영역의 '테스트 알림' — 소리·진동이 우는지 그 자리에서 확인 */
+  async function sendTestNotification() {
+    if (!window.FTPush || !FTPush.isSupported()) {
+      toast('이 브라우저는 알림을 지원하지 않아요.');
+      return;
+    }
+    if (FTPush.permission() === 'denied') {
+      toast('알림이 꺼져 있어요. 폰 설정 > 앱 > 가족톡 > 알림에서 허용해 주세요.');
+      return;
+    }
+    syncPushContext();
+    let perm = FTPush.permission();
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; }
+    }
+    if (perm !== 'granted') {
+      toast('알림 권한이 필요해요. 알림을 허용한 뒤 다시 눌러 주세요.');
+      return;
+    }
+    let registered = false;
+    try { registered = await FTPush.syncRegistration(); } catch (e) { registered = false; }
+    if (openSheetEl === el.settingsSheet) refreshSettings();
+    // 앱이 열려 있으니 고른 앱 내 알림 소리도 함께 들려준다 (소리 끔이면 진동만)
+    playSound(soundSetting());
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification('가족톡 테스트 알림', {
+        body: '소리·진동이 정상적으로 울리는지 확인해 보세요 🔔',
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        vibrate: [250, 100, 250],
+        silent: false,
+        renotify: true,
+        tag: 'ft-test'
+      });
+      toast('알림 권한: 허용 · ' + (registered ? '기기 등록 완료' : '기기 등록 확인 필요'));
+    } catch (e) {
+      toast('테스트 알림을 띄우지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+    }
+  }
+
+  /* ---------------- 안 읽은 톡 숫자 배지 (홈 화면 아이콘 · 알림) ---------------- */
+  function unreadBadgeMap() {
+    const map = {};
+    if (!FT.state || !FT.state.rooms) return map;
+    FT.state.rooms.forEach(function (room) {
+      const n = FT.unreadCount(room.id);
+      if (n > 0) map[room.id] = n;
+    });
+    return map;
+  }
+
+  /* 폰 홈 화면 아이콘의 숫자 배지 (미지원 브라우저·일반 탭에서는 조용히 넘어간다) */
+  function applyNavigatorBadge(count) {
+    if (typeof navigator === 'undefined') return;
+    if (!badgeApiAvailable()) return;
+    try {
+      if (count > 0) {
+        if (typeof navigator.setAppBadge === 'function') {
+          const p = navigator.setAppBadge(count);
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        }
+      } else if (typeof navigator.clearAppBadge === 'function') {
+        const p = navigator.clearAppBadge();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } else if (typeof navigator.setAppBadge === 'function') {
+        const p = navigator.setAppBadge(0);
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  function postToServiceWorker(message) {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      const active = navigator.serviceWorker.controller;
+      if (active) { active.postMessage(message); return; }
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        const sw = reg && (reg.active || reg.waiting || reg.installing);
+        if (sw) sw.postMessage(message);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* 이 기기에서 아이콘 숫자 배지를 쓸 수 있는지 (배지 API 가 없는 환경에서는 서비스워커도 부르지 않는다) */
+  function badgeApiAvailable() {
+    try {
+      if (typeof navigator === 'undefined') return false;
+      if (typeof navigator.setAppBadge !== 'function' && typeof navigator.clearAppBadge !== 'function') return false;
+      // 홈 화면에 추가해서 연 앱일 때만 아이콘 배지가 의미 있다 (브라우저 탭에는 아이콘이 없다)
+      return isStandaloneApp();
+    } catch (e) { return false; }
+  }
+
+  function isStandaloneApp() {
+    try {
+      if (window.navigator && window.navigator.standalone === true) return true;
+      if (!window.matchMedia) return false;
+      return ['standalone', 'minimal-ui', 'fullscreen', 'window-controls-overlay'].some(function (mode) {
+        try { return window.matchMedia('(display-mode: ' + mode + ')').matches; } catch (e) { return false; }
+      });
+    } catch (e) { return false; }
+  }
+
+  /* 앱이 아는 안 읽은 개수를 아이콘 배지와 서비스워커에 함께 맞춘다 */
+  function syncAppBadge(clearedRoomId) {
+    if (!FT || !FT.state) return;
+    let total = 0;
+    try { total = FT.totalUnread(); } catch (e) { total = 0; }
+    let rooms = {};
+    try { rooms = unreadBadgeMap(); } catch (e) { rooms = {}; }
+    const canBadge = badgeApiAvailable();
+    applyNavigatorBadge(total);
+    if (clearedRoomId) {
+      postToServiceWorker({ type: 'ft-clear-badge', count: total, roomId: clearedRoomId, badge: canBadge });
+    }
+    postToServiceWorker({ type: 'ft-sync-badge', count: total, rooms: rooms, roomId: currentRoomId || '', badge: canBadge });
+  }
+
+  /* 메시지가 쏟아져도 한 번에 한 번만 맞추도록 살짝 모아서 호출 */
+  let badgeTimer = null;
+  let badgeClearedRoom = '';
+  function scheduleBadgeSync(clearedRoomId) {
+    if (clearedRoomId) badgeClearedRoom = clearedRoomId;
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () {
+      const room = badgeClearedRoom;
+      badgeClearedRoom = '';
+      syncAppBadge(room);
+    }, 120);
+  }
+
   /* ---------------- 설정 ---------------- */
   function openSettings() {
+    memberEditor = null;
+    memberDeleteId = null;
     el.settingsBody.innerHTML = settingsHTML();
     openSheet(el.settingsSheet);
+  }
+
+  /* ---------------- 설정: 가족 구성원 관리 ---------------- */
+  let memberEditor = null;      // { mode:'add'|'edit', id, name, role, custom, customRole, status }
+  let memberDeleteId = null;    // 삭제 확인 중인 구성원 id
+
+  function focusMemberName() {
+    const input = $('#mem-name');
+    if (input) { try { input.focus(); } catch (e) {} }
+  }
+
+  function newMemberEditor(mode, member) {
+    const isCustom = !!(member && ROLE_OPTIONS.indexOf(member.role) < 0);
+    memberEditor = {
+      mode: mode,
+      id: member ? member.id : null,
+      name: member ? member.name : '',
+      role: member ? member.role : ROLE_OPTIONS[0],
+      custom: isCustom,
+      customRole: isCustom ? member.role : '',
+      status: member ? (member.status || '') : ''
+    };
+    memberDeleteId = null;
+  }
+
+  function readMemberInputs() {
+    if (!memberEditor) return;
+    const nameEl = $('#mem-name');
+    if (nameEl) memberEditor.name = nameEl.value;
+    const roleEl = $('#mem-role-custom');
+    if (roleEl) memberEditor.customRole = roleEl.value;
+    const statusEl = $('#mem-status');
+    if (statusEl) memberEditor.status = statusEl.value;
+  }
+
+  function memberFormHTML(member, editing) {
+    const ed = memberEditor;
+    const chips = ROLE_OPTIONS.map(function (r) {
+      const on = !ed.custom && ed.role === r;
+      return '<button class="chip' + (on ? ' is-active' : '') + '" type="button" data-act="mem-role" data-role="' + esc(r) + '" aria-pressed="' + on + '">' + esc(r) + '</button>';
+    }).join('') +
+      '<button class="chip' + (ed.custom ? ' is-active' : '') + '" type="button" data-act="mem-role" data-role="__custom" aria-pressed="' + ed.custom + '">직접 입력</button>';
+    const isMe = !!(editing && member && FT.myId() === member.id);
+    return '<li class="mem-form">' +
+      '<label class="set-field"><span>이름</span>' +
+        '<input id="mem-name" type="text" maxlength="10" value="' + esc(ed.name) + '" placeholder="이름" autocomplete="off"></label>' +
+      '<div class="set-field"><span>역할</span>' +
+        '<div class="mem-roles">' + chips + '</div>' +
+        (ed.custom
+          ? '<input id="mem-role-custom" class="field__input field__input--sub" type="text" maxlength="10" value="' + esc(ed.customRole) + '" placeholder="역할 직접 입력" autocomplete="off">'
+          : '') +
+      '</div>' +
+      (isMe
+        ? '<label class="set-field"><span>상태메시지</span>' +
+          '<input id="mem-status" type="text" maxlength="40" value="' + esc(ed.status) + '" placeholder="가족에게 보이는 한 줄"></label>'
+        : '') +
+      '<div class="mem-form__acts">' +
+        '<button class="btn btn--primary" type="button" data-act="mem-save">' + (editing ? '저장' : '추가') + '</button>' +
+        '<button class="btn btn--ghost" type="button" data-act="mem-cancel">취소</button>' +
+      '</div></li>';
+  }
+
+  function memberRowsHTML() {
+    const meId = FT.myId();
+    const admin = FT.isAdmin();
+    return FT.state.members.map(function (m) {
+      const isMe = m.id === meId;
+      if (memberEditor && memberEditor.mode === 'edit' && memberEditor.id === m.id) return memberFormHTML(m, true);
+      return '<li class="mem-row' + (isMe ? ' is-me' : '') + '">' +
+        '<div class="mem-row__main">' + avatarHTML(m, 'avatar--sm') +
+          '<div class="mem-row__body">' +
+            '<div class="mem-row__name set-member">' + esc(m.name) +
+              '<span class="role-badge">' + esc(m.role) + '</span>' + adminBadgeHTML(m) +
+              (isMe ? '<span class="role-badge role-badge--me">나</span>' : '') +
+            '</div>' +
+            (m.status ? '<div class="mem-row__status">' + esc(m.status) + '</div>' : '') +
+          '</div>' +
+          '<div class="mem-row__acts">' +
+            ((isMe || admin)
+              ? '<button class="btn btn--ghost btn--sm" type="button" data-act="mem-edit" data-id="' + m.id + '">수정</button>'
+              : '') +
+            ((admin && !isMe)
+              ? '<button class="btn btn--del btn--sm" type="button" data-act="mem-del" data-id="' + m.id + '">삭제</button>'
+              : '') +
+          '</div>' +
+        '</div>' +
+        (memberDeleteId === m.id
+          ? '<div class="mem-confirm"><span>' + esc(m.name) + ' 님을 삭제할까요?</span>' +
+            '<button class="btn btn--danger btn--sm" type="button" data-act="mem-del-ok" data-id="' + m.id + '">삭제</button>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="mem-del-cancel">취소</button></div>'
+          : '') +
+        '</li>';
+    }).join('');
+  }
+
+  function saveMemberFromSettings() {
+    if (!memberEditor) return;
+    readMemberInputs();
+    const role = memberEditor.custom ? String(memberEditor.customRole || '').trim() : memberEditor.role;
+    const payload = { name: memberEditor.name, role: role };
+    const editingSelf = memberEditor.mode === 'edit' && FT.myId() === memberEditor.id;
+    if (editingSelf) payload.status = memberEditor.status;
+    const res = memberEditor.mode === 'add' ? FT.addMember(payload) : FT.updateMember(memberEditor.id, payload);
+    if (!res || !res.ok) { toast((res && res.error) || '저장하지 못했어요'); return; }
+    const added = memberEditor.mode === 'add';
+    memberEditor = null;
+    memberDeleteId = null;
+    if (editingSelf) {
+      syncPushContext();
+      if (pushOn() && window.FTPush && FTPush.syncRegistration) FTPush.syncRegistration();
+    }
+    el.settingsBody.innerHTML = settingsHTML();
+    renderView();
+    toast(added ? res.member.name + ' 님을 가족으로 추가했어요' : '구성원 정보를 저장했어요');
+  }
+
+  function removeMemberFromSettings(id) {
+    const target = memberById(id);
+    const res = FT.removeMember(id);
+    if (!res || !res.ok) { toast((res && res.error) || '삭제하지 못했어요'); return; }
+    memberEditor = null;
+    memberDeleteId = null;
+    if (currentRoomId && !FT.getRoom(currentRoomId)) closeRoom();
+    el.settingsBody.innerHTML = settingsHTML();
+    renderView();
+    toast((target ? target.name : '가족') + ' 님을 삭제했어요');
+  }
+
+  /* 편집·삭제 확인 중에는 다른 상태 변화로 입력 내용을 지우지 않는다 */
+  function refreshSettings() {
+    if (openSheetEl !== el.settingsSheet) return;
+    if (memberEditor || memberDeleteId) return;
+    el.settingsBody.innerHTML = settingsHTML();
   }
 
   function settingsHTML() {
     const me = FT.me();
     if (!me) return '';
-    const members = FT.state.members.map(function (m) {
-      return '<span class="set-member">' + avatarHTML(m, 'avatar--xs') + esc(m.name) +
-        ' <span style="color:#9AA1AA;font-weight:600">' + esc(m.role) + '</span></span>';
-    }).join('');
     const autoOn = !!(FT.state.settings && FT.state.settings.autoReply);
     const isDemo = FT.mode() !== 'firebase';
     const payAcc = FT.payAccountOf(me.id);
@@ -2446,27 +4432,35 @@
         '<button class="btn btn--primary btn--save" type="button" data-act="save-profile">프로필 저장</button>' +
       '</div>' +
 
-      '<div class="set-block">' +
-        '<div class="set-block__title"><span>가족 초대코드</span>' +
-          '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-code">변경</button></div>' +
-        '<div class="set-code"><b id="set-code-value">' + esc(FT.state.inviteCode) + '</b>' +
-          '<div class="set-code__actions">' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
-            '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
-          '</div></div>' +
-        '<div id="code-editor" hidden>' +
-          '<input id="set-code-input" class="field__input" maxlength="8" placeholder="새 초대코드 4~8자리" autocomplete="off">' +
-          '<div style="display:flex;gap:6px;margin-top:8px">' +
-            '<button class="btn btn--primary btn--sm" type="button" data-act="save-code">저장</button>' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-code">취소</button>' +
+      (FT.isAdmin()
+        ? '<div class="set-block">' +
+          '<div class="set-block__title"><span>가족 초대코드</span>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-code">변경</button></div>' +
+          '<div class="set-code"><b id="set-code-value">' + esc(FT.state.inviteCode) + '</b>' +
+            '<div class="set-code__actions">' +
+              '<button class="btn btn--ghost btn--sm" type="button" data-act="copy-code">복사</button>' +
+              '<button class="btn btn--share btn--sm" type="button" data-act="share-invite">' + ICON.share + '공유</button>' +
+            '</div></div>' +
+          '<div id="code-editor" hidden>' +
+            '<input id="set-code-input" class="field__input" maxlength="8" placeholder="새 초대코드 4~8자리" autocomplete="off">' +
+            '<div style="display:flex;gap:6px;margin-top:8px">' +
+              '<button class="btn btn--primary btn--sm" type="button" data-act="save-code">저장</button>' +
+              '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-code">취소</button>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-        '<p class="set-note">코드를 바꾸면 새 코드를 아는 가족만 들어올 수 있어요. 이미 들어와 있는 가족은 그대로 이용합니다.</p>' +
-      '</div>' +
+          '<p class="set-note">방장만 볼 수 있어요. 코드를 바꾸면 새 코드를 아는 가족만 들어올 수 있고, 이미 들어와 있는 가족은 그대로 이용합니다.</p>' +
+        '</div>'
+        : '') +
 
       '<div class="set-block">' +
-        '<div class="set-block__title"><span>가족 멤버</span><span>' + FT.state.members.length + '명</span></div>' +
-        '<div class="set-members">' + members + '</div>' +
+        '<div class="set-block__title"><span>가족 구성원</span><span>' + FT.state.members.length + '명</span></div>' +
+        '<ul class="mem-list">' + memberRowsHTML() +
+          (memberEditor && memberEditor.mode === 'add' ? memberFormHTML(null, false) : '') +
+        '</ul>' +
+        (memberEditor && memberEditor.mode === 'add' ? '' :
+          (FT.isAdmin()
+            ? '<button class="btn btn--add" type="button" data-act="mem-add">+ 가족 추가</button>'
+            : '<p class="set-note">가족 추가·수정·삭제와 초대코드는 방장만 할 수 있어요.</p>')) +
       '</div>' +
 
       '<div class="set-block">' +
@@ -2477,6 +4471,37 @@
           '<div class="set-row__label">' + (payAcc ? esc(FT.accountLabel(payAcc)) : '아직 등록하지 않았어요') + '</div>' +
           '<div class="set-row__desc">봉투 카드에서 가족이 바로 송금할 수 있는 계좌·토스 링크예요. 기록에만 저장됩니다.</div>' +
         '</div></div>' +
+      '</div>' +
+
+      '<div class="set-block">' +
+        '<div class="set-block__title"><span>가족 알림</span><span>' + pushStateLabel() + '</span></div>' +
+        '<div class="set-row"><div class="set-row__body">' +
+          '<div class="set-row__label">' + (pushOn() ? '알림 켜짐' : '알림 꺼짐') + '</div>' +
+          '<div class="set-row__desc">앱을 닫아 두어도 가족이 보낸 메시지가 휴대폰 알림으로 와요.</div>' +
+        '</div>' +
+        (pushSupported()
+          ? '<button class="switch' + (pushOn() ? ' is-on' : '') + '" type="button" data-act="toggle-push" role="switch" aria-checked="' + pushOn() + '" aria-label="가족 알림"></button>'
+          : '') +
+        '</div>' +
+        (pushNote() ? '<p class="set-note">' + esc(pushNote()) + '</p>' : '') +
+        (pushSupported()
+          ? '<button class="btn btn--ghost btn--sm set-test-notify" type="button" data-act="test-push">테스트 알림</button>'
+          : '') +
+        '<div class="set-sub">' +
+          '<div class="set-sub__title">앱 내 알림 소리</div>' +
+          '<div class="pay-chips sound-chips" role="group" aria-label="앱 내 알림 소리">' + soundChipsHTML() + '</div>' +
+          '<div class="sound-actions">' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="preview-sound">🔊 미리듣기</button>' +
+            '<span class="sound-now">지금: ' + esc(soundLabel(soundSetting())) + '</span>' +
+          '</div>' +
+          '<p class="set-note">앱이 열려 있을 때 울리는 소리예요. 앱이 꺼져 있을 때 오는 알림은 폰 기본 알림음이 울립니다.</p>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="set-block">' +
+        '<div class="set-block__title"><span>도움말</span><span>v' + esc(FT.APP_VERSION) + '</span></div>' +
+        '<button class="btn btn--ghost guide-open" type="button" data-act="open-guide">📖 사용 설명서</button>' +
+        '<p class="set-note">안드로이드·아이폰별 설치, 공유, 알림, 쿠팡 담기 방법을 순서대로 알려 드려요.</p>' +
       '</div>' +
 
       '<div class="set-block">' +
@@ -2512,6 +4537,8 @@
     const status = $('#set-status').value;
     if (!name.trim()) { toast('이름을 입력해 주세요'); return; }
     FT.updateProfile({ name: name, status: status });
+    syncPushContext();
+    if (pushOn() && window.FTPush && FTPush.syncRegistration) FTPush.syncRegistration();
     el.settingsBody.innerHTML = settingsHTML();
     toast('프로필을 저장했어요');
   }
@@ -2554,7 +4581,8 @@
   function openInfo() {
     const room = FT.getRoom(currentRoomId);
     if (!room) return;
-    const members = FT.roomMembers(room).map(function (m) {
+    const memberList = FT.roomMembers(room);
+    const members = memberList.map(function (m) {
       return '<div class="info-member">' + avatarHTML(m, 'avatar--sm') +
         '<div><b>' + esc(m.name) + '</b> <span>' + esc(m.role) + '</span></div></div>';
     }).join('');
@@ -2565,26 +4593,71 @@
     }).join('');
 
     $('#info-title').textContent = FT.roomTitle(room);
+    const roomCount = (FT.state.rooms || []).length;
     $('#info-body').innerHTML =
-      '<div class="set-block"><div class="set-block__title"><span>대화 상대</span><span>' + members.length + '명</span></div>' +
+      '<div class="set-block room-edit"><div class="set-block__title"><span>방 이름 바꾸기</span><span>' +
+          (room.type === 'group' ? '가족 단톡방' : '1:1 대화') + '</span></div>' +
+        '<div class="room-edit__row">' +
+          '<input id="room-name" class="pay-input" type="text" maxlength="20" value="' + esc(FT.roomTitle(room)) + '" aria-label="방 이름">' +
+          '<button class="btn btn--primary btn--sm" type="button" data-act="rename-room">저장</button></div>' +
+      '</div>' +
+      '<div class="set-block"><div class="set-block__title"><span>대화 상대</span><span>' + memberList.length + '명</span></div>' +
         '<div class="info-members">' + members + '</div></div>' +
       '<div class="set-block"><div class="set-block__title"><span>이 대화방 사진</span><span>' + photos.length + '장</span></div>' +
         (photos.length ? '<div class="album-mini">' + cells + '</div>' : '<p class="set-note">아직 사진이 없어요.</p>') +
+      '</div>' +
+      '<div class="set-block"><div class="set-block__title"><span>이 대화방 관리</span><span>' + roomCount + '개 방</span></div>' +
+        '<button class="btn btn--ghost btn--sm info-act" type="button" data-act="select-multi">☑️ 여러 개 선택 삭제</button>' +
+        '<button class="btn btn--ghost btn--sm info-act is-danger-ghost" type="button" data-act="delete-room">🗑 채팅방 삭제</button>' +
+        '<p class="set-note">방을 지우면 이 대화가 모두 사라지고 되돌릴 수 없어요. 마지막 남은 방은 지울 수 없어요.</p>' +
       '</div>';
     openSheet(el.infoSheet);
+  }
+
+  /* 두 번 눌러 확인하는 버튼 — 실수로 바로 지워지지 않게 */
+  function armButton(btn, label) {
+    if (btn.getAttribute('data-armed') === '1') return true;
+    btn.setAttribute('data-armed', '1');
+    btn.classList.add('is-armed');
+    if (!btn.getAttribute('data-label')) btn.setAttribute('data-label', btn.textContent);
+    btn.textContent = label || '한 번 더 누르면 삭제';
+    setTimeout(function () {
+      if (!btn.isConnected) return;
+      btn.removeAttribute('data-armed');
+      btn.classList.remove('is-armed');
+      const old = btn.getAttribute('data-label');
+      if (old) btn.textContent = old;
+    }, 3200);
+    return false;
   }
 
   /* ---------------- 사진 크게 보기 ---------------- */
   function openLightbox(messageId) {
     const msg = FT.state.messages.find(function (m) { return m.id === messageId; });
     if (!msg || !msg.image) return;
+    lightboxMsgId = messageId;
     const sender = memberById(msg.senderId);
     $('#lightbox-img').src = msg.image;
     $('#lightbox-sender').textContent = sender ? sender.name + ' · ' + sender.role : '';
     $('#lightbox-date').textContent = FT.fmtDateDivider(msg.createdAt) + ' · ' + FT.fmtTime(msg.createdAt);
+    const cap = $('#lightbox-caption');
+    if (cap) {
+      cap.hidden = !msg.text;
+      cap.textContent = msg.text || '';
+    }
+    const editBtn = $('#lightbox-edit');
+    if (editBtn) editBtn.hidden = msg.senderId !== FT.myId();
+    const delBtn = $('#lightbox-del');
+    if (delBtn) {
+      delBtn.hidden = false;
+      delBtn.removeAttribute('data-armed');
+      delBtn.classList.remove('is-armed');
+      delBtn.textContent = '🗑 사진 삭제';
+    }
     el.lightbox.hidden = false;
   }
   function closeLightbox() {
+    lightboxMsgId = null;
     el.lightbox.hidden = true;
     $('#lightbox-img').removeAttribute('src');
   }
@@ -2641,6 +4714,7 @@
       const act = btn.getAttribute('data-act');
       const id = btn.getAttribute('data-id');
       if (act === 'open-settings') openSettings();
+      else if (act === 'enable-push') enablePush();
       else if (act === 'copy-code') copyText(FT.state.inviteCode);
       else if (act === 'share-invite') shareInvite();
       else if (act === 'open-direct') {
@@ -2656,10 +4730,38 @@
         const acc = FT.payAccountOf(FT.myId());
         if (acc) copyText(acc.type === 'toss' ? acc.url : (acc.number || ''));
       } else if (act === 'pay-filter') { payFilter = id; renderView(); }
+      else if (act === 'pay-edit') openPayEditSheet(id);
+      else if (act === 'pay-del') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        const r = FT.deletePayEntry(id);
+        toast(r.ok ? '페이 기록을 삭제했어요' : r.error);
+        renderView();
+        if (currentRoomId) renderMessages(false);
+      }
+      else if (act === 'del-share') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        FT.deleteMessage(id);
+        toast('공유한 내용을 삭제했어요');
+        renderView();
+        if (currentRoomId) renderMessages(false);
+      }
       else if (act === 'album-filter') { albumFilter = id; renderView(); }
       else if (act === 'open-shop') openShop();
       else if (act === 'travel-cat') {
         travelCat = id;
+        renderTravelList();
+      } else if (act === 'travel-filter') {
+        const kind = btn.getAttribute('data-kind');
+        if (kind === 'people') travelPeople = id;
+        else if (kind === 'duration') travelDuration = id;
+        else if (kind === 'mode') travelMode = id;
+        renderTravelFilters();
+        renderTravelList();
+      } else if (act === 'travel-filter-reset') {
+        travelPeople = 'all';
+        travelDuration = 'all';
+        travelMode = 'all';
+        renderTravelFilters();
         renderTravelList();
       } else if (act === 'travel-course') openTravelCourse(id);
       else if (act === 'shop-section') { shopSection = id; renderAppbar(); renderView(); }
@@ -2708,9 +4810,63 @@
       } else if (act === 'open-schedule') {
         openScheduleSheet({ date: calSelected });
       } else if (act === 'del-schedule') {
+        if (!armButton(btn, '정말 삭제?')) return;
         const delRes = FT.removeCalendarEvent(id);
         toast(delRes.ok ? '일정을 삭제했어요' : delRes.error);
         renderView();
+      } else if (act === 'cal-edit') {
+        openScheduleSheet({ id: id, date: calSelected });
+      } else if (act === 'baemin-info-edit') {
+        openBaeminNewSheet({ id: id });
+      } else if (act === 'baemin-link-create') {
+        submitBaeminLinkOrder();
+      } else if (act === 'baemin-share') {
+        shareBaeminOrderFromUI(id);
+      } else if (act === 'baemin-split') {
+        openBaeminSplit(id);
+      } else if (act === 'eats-add') {
+        openEatsSheet({});
+      } else if (act === 'eats-edit') {
+        openEatsSheet({ storeId: btn.getAttribute('data-store'), itemId: id });
+      } else if (act === 'eats-item-del') {
+        if (!armButton(btn, '삭제?')) return;
+        const r = FT.removeCoupangEatsItem(btn.getAttribute('data-store'), id);
+        toast(r.ok ? '메뉴를 뺐어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+      } else if (act === 'eats-status') {
+        setEatsStatus(id, btn.getAttribute('data-status'));
+      } else if (act === 'eats-share') {
+        shareEatsFromUI(id);
+      } else if (act === 'eats-split') {
+        openEatsSplit(id);
+      } else if (act === 'eats-del') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        const r = FT.deleteCoupangEatsStore(id);
+        toast(r.ok ? '가게 주문을 삭제했어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+      } else if (act === 'baemin-del') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        const r = FT.deleteBaeminOrder(id);
+        toast(r.ok ? '주문판을 삭제했어요' : r.error);
+        renderAppbar();
+        if (currentTab === 'shop') renderView();
+        if (currentRoomId) renderMessages(false);
+      } else if (act === 'travel-hide') {
+        const r = FT.hideTravelCourse(id);
+        if (!r.ok) { toast(r.error); return; }
+        closeSheets();
+        toast('이 코스를 목록에서 숨겼어요 · 여행 목록 위에서 되살릴 수 있어요');
+        renderTravelList();
+      } else if (act === 'travel-restore') {
+        FT.showTravelCourse(id);
+        toast('코스를 목록에 다시 보이게 했어요');
+        renderTravelList();
+      } else if (act === 'travel-restore-all') {
+        FT.restoreTravelCourses();
+        toast('숨긴 코스를 모두 되살렸어요');
+        renderTravelList();
       } else if (act === 'view-status') {
         const m = memberById(id);
         if (m) toast(m.name + ' · ' + (m.status || '상태메시지 없음'));
@@ -2736,7 +4892,11 @@
         sendText();
       }
     });
-    el.msgInput.addEventListener('focus', hideStickerPanel);
+    el.msgInput.addEventListener('focus', function () {
+      hideStickerPanel();
+      // 키보드가 올라오면 최신 메시지와 입력창이 함께 보이게 아래로 맞춘다
+      setTimeout(function () { syncViewport(); scrollToBottom(); }, 220);
+    });
     el.btnPlus.addEventListener('click', openAttachSheet);
     el.photoInput.addEventListener('change', function (e) {
       const file = e.target.files && e.target.files[0];
@@ -2761,6 +4921,7 @@
         else if (what === 'pay') openAllowanceSheet({});
         else if (what === 'coupang') openShopItemSheet({});
         else if (what === 'baemin') openBaeminNewSheet({});
+        else if (what === 'eats') openEatsSheet({});
         else if (what === 'schedule') openScheduleSheet({});
         else if (what === 'info') openInfo();
       }, 260);
@@ -2792,6 +4953,7 @@
 
     /* 길게 누르기 */
     el.messages.addEventListener('pointerdown', function (e) {
+      if (selectMode) return;
       const bubble = e.target.closest('.bubble');
       if (!bubble) return;
       const row = bubble.closest('.msg');
@@ -2813,6 +4975,7 @@
       if (Math.abs(e.clientX - pressStart.x) > 9 || Math.abs(e.clientY - pressStart.y) > 9) clearPress();
     });
     el.messages.addEventListener('contextmenu', function (e) {
+      if (selectMode) { e.preventDefault(); return; }
       const bubble = e.target.closest('.bubble');
       if (!bubble) return;
       e.preventDefault();
@@ -2820,6 +4983,12 @@
       if (row) openMessageActions(row.getAttribute('data-id'));
     });
     el.messages.addEventListener('click', function (e) {
+      if (selectMode) {
+        e.preventDefault();
+        const row = e.target.closest('.msg');
+        if (row && !row.classList.contains('msg--deleted')) toggleSelect(row.getAttribute('data-id'));
+        return;
+      }
       const fileBtn = e.target.closest('[data-file-id]');
       if (fileBtn) { e.preventDefault(); downloadFileCard(fileBtn); return; }
       const payBtn = e.target.closest('[data-pay-act]');
@@ -2837,10 +5006,47 @@
       if (img) openLightbox(img.getAttribute('data-photo'));
     });
 
+    /* 페이 내역 수정 시트 */
+    el.payedBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act="save-pay-edit"]');
+      if (btn) submitPayEdit();
+    });
+    el.payedBody.addEventListener('input', function (e) {
+      if (!e.target || e.target.id !== 'pay-edit-amount') return;
+      const sum = $('#pay-edit-sum');
+      const entry = payEditId ? FT.payEntry(payEditId) : null;
+      if (!sum || !entry || entry.kind !== 'split') return;
+      const total = Number(String(e.target.value).replace(/[^0-9]/g, '')) || 0;
+      sum.textContent = FT.fmtWon(Math.round(total / Math.max(1, (entry.participants || []).length))) + '원';
+    });
+
     /* 액션 시트 */
     el.actionList.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-action]');
       if (btn) handleMessageAction(btn.getAttribute('data-action'));
+    });
+
+    /* 여러 개 선택 바 */
+    if (el.selectBar) {
+      el.selectBar.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-sel]');
+        if (btn && btn.getAttribute('disabled') == null) handleSelectBar(btn.getAttribute('data-sel'));
+      });
+    }
+
+    /* 메시지 수정 시트 */
+    el.editBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-act');
+      if (act === 'save-edit') submitEditMessage();
+      else if (act === 'del-photo') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        if (editMessageId) FT.deleteMessage(editMessageId);
+        closeSheets();
+        toast('사진을 삭제했어요');
+        if (currentRoomId) renderMessages(false);
+      }
     });
     $$('[data-close-sheet]').forEach(function (b) { b.addEventListener('click', function () { closeSheets(); }); });
     el.scrim.addEventListener('click', function () { closeSheets(); });
@@ -2891,6 +5097,26 @@
         el.missionBody.innerHTML = missionSheetHTML();
       } else if (btn.getAttribute('data-act') === 'add-mission') {
         submitMission();
+      } else if (btn.getAttribute('data-act') === 'mission-cancel-edit') {
+        missionEditId = null;
+        missionForm = { assigneeId: null, reward: 0, title: '' };
+        el.missionBody.innerHTML = missionSheetHTML();
+      } else if (btn.getAttribute('data-act') === 'mission-edit') {
+        const mission = FT.missionsOf().find(function (m) { return m.id === btn.getAttribute('data-id'); });
+        if (!mission) return;
+        missionEditId = mission.id;
+        missionForm = { assigneeId: mission.assigneeId, reward: mission.reward, title: mission.title };
+        el.missionBody.innerHTML = missionSheetHTML();
+        const titleEl = $('#mission-title');
+        if (titleEl) titleEl.focus({ preventScroll: true });
+      } else if (btn.getAttribute('data-act') === 'mission-del') {
+        if (!armButton(btn, '삭제?')) return;
+        const res = FT.deleteMission(btn.getAttribute('data-id'));
+        toast(res.ok ? '미션을 삭제했어요' : res.error);
+        missionEditId = null;
+        missionForm = { assigneeId: null, reward: 0, title: '' };
+        el.missionBody.innerHTML = missionSheetHTML();
+        if (currentTab === 'pay') renderView();
       } else if (btn.getAttribute('data-act') === 'done-mission') {
         const res = FT.completeMission(btn.getAttribute('data-id'));
         if (!res.ok) { toast(res.error); return; }
@@ -2950,6 +5176,19 @@
 
     /* 쿠팡 공용 장바구니 시트 */
     el.shopItemBody.addEventListener('input', refreshShopTotal);
+    /* 쿠팡 공유 문구를 통째로 붙여넣으면 품목명·링크 두 칸으로 나눠 넣는다 */
+    el.shopItemBody.addEventListener('paste', function (e) {
+      const input = e.target;
+      if (!input || (input.id !== 'shop-name' && input.id !== 'shop-url')) return;
+      let text = '';
+      try { text = (e.clipboardData || window.clipboardData).getData('text') || ''; } catch (err) { return; }
+      if (!/coupang\.com|쿠팡/i.test(text)) return;
+      e.preventDefault();
+      const filled = fillCoupangFields(text);
+      if (filled.name && filled.url) toast('붙여넣은 내용에서 상품명과 쿠팡 링크를 채웠어요');
+      else if (filled.url) toast('쿠팡 링크를 채웠어요 · 상품명은 직접 넣어 주세요');
+      else toast('상품명을 채웠어요 · 쿠팡 링크는 직접 넣어 주세요');
+    });
     el.shopItemBody.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-act],[data-ship]');
       if (!btn) return;
@@ -2959,31 +5198,89 @@
         el.shopItemBody.innerHTML = shopItemSheetHTML();
         return;
       }
+      if (btn.getAttribute('data-act') === 'fill-clipboard') fillShopFromClipboard();
       if (btn.getAttribute('data-act') === 'save-shop-item') submitShopItem();
     });
 
     /* 여행 코스 상세 시트 */
     el.travelBody.addEventListener('click', function (e) {
-      const btn = e.target.closest('[data-troom],[data-tact]');
+      const btn = e.target.closest('[data-troom],[data-tact],[data-tpeople],[data-tmode],[data-tdur]');
       if (!btn) return;
+      if (btn.hasAttribute('data-tdur')) {
+        travelDurationId = btn.getAttribute('data-tdur');
+        renderTravelSheet();
+        return;
+      }
       if (btn.hasAttribute('data-troom')) {
         readTravelInputs();
         travelForm.roomId = btn.getAttribute('data-troom');
         renderTravelSheet();
         return;
       }
+      if (btn.hasAttribute('data-tpeople')) {
+        readTravelInputs();
+        travelPeople = btn.getAttribute('data-tpeople');
+        renderTravelSheet();
+        renderTravelFilters();
+        renderTravelList();
+        return;
+      }
+      if (btn.hasAttribute('data-tmode')) {
+        readTravelInputs();
+        travelMode = btn.getAttribute('data-tmode');
+        renderTravelSheet();
+        renderTravelFilters();
+        renderTravelList();
+        return;
+      }
       const act = btn.getAttribute('data-tact');
       if (act === 'travel-share') shareTravelCourse();
       else if (act === 'travel-calendar') addTravelToCalendar();
+      else if (act === 'travel-save-note') saveTravelNote();
+      else if (act === 'travel-hide') {
+        if (!armButton(btn, '숨길까요?')) return;
+        const r = FT.hideTravelCourse(travelOpenId);
+        if (!r.ok) { toast(r.error); return; }
+        closeSheets();
+        toast('이 코스를 목록에서 숨겼어요 · 여행 목록 위에서 되살릴 수 있어요');
+        renderTravelList();
+      } else if (act === 'travel-show') {
+        FT.showTravelCourse(travelOpenId);
+        toast('코스를 목록에 다시 보이게 했어요');
+        renderTravelSheet();
+        renderTravelList();
+      }
+    });
+
+    /* 쿠팡이츠 주문 시트 */
+    el.eatsBody.addEventListener('input', function (e) {
+      if (e.target && (e.target.id === 'eats-qty' || e.target.id === 'eats-price')) refreshEatsTotal();
+    });
+    el.eatsBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-act],[data-eats-member]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-eats-member')) {
+        readEatsInputs();
+        eatsForm.memberId = btn.getAttribute('data-eats-member');
+        el.eatsBody.innerHTML = eatsSheetHTML();
+        return;
+      }
+      if (btn.getAttribute('data-act') === 'save-eats-item') submitEatsItem();
     });
 
     /* 배민 새 주문판 시트 */
     el.baeminNewBody.addEventListener('click', function (e) {
-      const btn = e.target.closest('[data-act],[data-bmroom]');
+      const btn = e.target.closest('[data-act],[data-bmroom],[data-bmwhen]');
       if (!btn) return;
       if (btn.hasAttribute('data-bmroom')) {
         readBaeminNewInputs();
         baeminNewForm.roomId = btn.getAttribute('data-bmroom');
+        el.baeminNewBody.innerHTML = baeminNewSheetHTML();
+        return;
+      }
+      if (btn.hasAttribute('data-bmwhen')) {
+        readBaeminNewInputs();
+        baeminNewForm.when = btn.getAttribute('data-bmwhen');
         el.baeminNewBody.innerHTML = baeminNewSheetHTML();
         return;
       }
@@ -2995,7 +5292,7 @@
       if (e.target && (e.target.id === 'bm-qty' || e.target.id === 'bm-price')) refreshBaeminLive();
     });
     el.baeminBody.addEventListener('click', function (e) {
-      const btn = e.target.closest('[data-act],[data-bm-member]');
+      const btn = e.target.closest('[data-act],[data-bm-member],[data-bmwhen]');
       if (!btn) return;
       if (btn.hasAttribute('data-bm-member')) {
         readBaeminInputs();
@@ -3003,6 +5300,7 @@
         el.baeminBody.innerHTML = baeminSheetHTML();
         return;
       }
+      if (btn.hasAttribute('data-bmwhen')) { setBaeminWhen(btn.getAttribute('data-bmwhen')); return; }
       const act = btn.getAttribute('data-act');
       if (act === 'bm-add') submitBaeminItem();
       else if (act === 'bm-edit') loadBaeminItemForEdit(btn.getAttribute('data-id'));
@@ -3010,11 +5308,36 @@
         baeminItemForm = { orderId: baeminOpenId, itemId: null, memberId: baeminItemForm.memberId, menu: '', option: '', qty: 1, price: 0 };
         renderBaeminSheet();
       } else if (act === 'bm-del') {
+        if (!armButton(btn, '삭제?')) return;
         const r = FT.removeBaeminItem(baeminOpenId, btn.getAttribute('data-id'));
         toast(r.ok ? '메뉴를 뺐어요' : r.error);
         renderAppbar();
         if (r.ok) renderBaeminSheet();
+      } else if (act === 'bm-focus') {
+        const menuEl = $('#bm-menu');
+        if (menuEl) {
+          menuEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          menuEl.focus({ preventScroll: true });
+        }
+        const titleEl = $('#bm-form-title');
+        if (titleEl) titleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (act === 'baemin-info-edit') {
+        const orderId = btn.getAttribute('data-id') || baeminOpenId;
+        closeSheets();
+        setTimeout(function () { openBaeminNewSheet({ id: orderId }); }, 240);
+      } else if (act === 'baemin-del') {
+        if (!armButton(btn, '정말 삭제?')) return;
+        const orderId = btn.getAttribute('data-id') || baeminOpenId;
+        const r = FT.deleteBaeminOrder(orderId);
+        toast(r.ok ? '주문판을 삭제했어요' : r.error);
+        if (r.ok) {
+          closeSheets();
+          renderAppbar();
+          if (currentTab === 'shop') renderView();
+          if (currentRoomId) renderMessages(false);
+        }
       } else if (act === 'close-baemin') closeBaemin();
+      else if (act === 'copy-baemin') copyBaeminOrder();
       else if (act === 'open-baemin-app') { e.preventDefault(); openBaeminApp(btn.getAttribute('data-fallback')); }
       else if (act === 'go-pay') {
         closeSheets();
@@ -3029,6 +5352,43 @@
       if (!btn) return;
       const act = btn.getAttribute('data-act');
       if (act === 'save-profile') saveProfileFromSettings();
+      else if (act === 'mem-add') {
+        newMemberEditor('add', null);
+        el.settingsBody.innerHTML = settingsHTML();
+        focusMemberName();
+      } else if (act === 'mem-edit') {
+        const target = memberById(btn.getAttribute('data-id'));
+        if (!target) { toast('구성원을 찾을 수 없어요'); return; }
+        newMemberEditor('edit', target);
+        el.settingsBody.innerHTML = settingsHTML();
+        focusMemberName();
+      } else if (act === 'mem-cancel') {
+        memberEditor = null;
+        memberDeleteId = null;
+        el.settingsBody.innerHTML = settingsHTML();
+      } else if (act === 'mem-role') {
+        if (!memberEditor) return;
+        readMemberInputs();
+        const role = btn.getAttribute('data-role');
+        if (role === '__custom') {
+          memberEditor.custom = true;
+          if (!memberEditor.customRole) memberEditor.customRole = memberEditor.role;
+        } else {
+          memberEditor.custom = false;
+          memberEditor.role = role;
+        }
+        el.settingsBody.innerHTML = settingsHTML();
+        const customEl = $('#mem-role-custom');
+        if (customEl) customEl.focus();
+      } else if (act === 'mem-save') saveMemberFromSettings();
+      else if (act === 'mem-del') {
+        memberEditor = null;
+        memberDeleteId = btn.getAttribute('data-id');
+        el.settingsBody.innerHTML = settingsHTML();
+      } else if (act === 'mem-del-cancel') {
+        memberDeleteId = null;
+        el.settingsBody.innerHTML = settingsHTML();
+      } else if (act === 'mem-del-ok') removeMemberFromSettings(btn.getAttribute('data-id'));
       else if (act === 'edit-code') {
         const editor = $('#code-editor');
         editor.hidden = false;
@@ -3039,26 +5399,119 @@
       else if (act === 'copy-code') copyText(FT.state.inviteCode);
       else if (act === 'share-invite') shareInvite();
       else if (act === 'open-account') { closeSheets(); setTimeout(openAccountSheet, 260); }
-      else if (act === 'toggle-auto') {
+      else if (act === 'toggle-push') {
+        togglePush();
+      } else if (act === 'test-push') {
+        sendTestNotification();
+      } else if (act === 'sound') {
+        const id = btn.getAttribute('data-sound');
+        setSoundSetting(id);
+        markSoundChips(id);
+        const nowEl = $('.sound-now', el.settingsBody);
+        if (nowEl) nowEl.textContent = '지금: ' + soundLabel(id);
+        if (id === 'off') {
+          toast('앱 내 알림 소리를 꺼어요 · 진동만 울려요');
+        } else {
+          playSound(id);
+          toast(soundLabel(id) + ' 소리로 바꿨어요');
+        }
+      } else if (act === 'preview-sound') {
+        const id = soundSetting();
+        if (id === 'off') { toast('지금은 소리 끔이에요. 소리를 고른 뒤 미리듣기를 눌러 주세요.'); return; }
+        playSound(id);
+        toast(soundLabel(id) + ' 미리듣기');
+      } else if (act === 'open-guide') {
+        openGuide();
+      } else if (act === 'toggle-auto') {
         FT.setAutoReply(!FT.state.settings.autoReply);
         el.settingsBody.innerHTML = settingsHTML();
         toast(FT.state.settings.autoReply ? '가족 자동 응답을 켰어요' : '가족 자동 응답을 껐어요');
       } else if (act === 'logout') {
         if (window.confirm('이 기기에서 가족톡을 나갈까요? 다시 들어오려면 초대코드가 필요해요.')) {
+          try { localStorage.removeItem(LAST_VIEW_KEY); } catch (e) {}
+          lastSavedViewKey = '';
           FT.logout();
           window.location.reload();
         }
       }
     });
+    /* 설정 — 구성원 편집 중 입력값 유지 */
+    el.settingsBody.addEventListener('input', function (e) {
+      if (!memberEditor || !e.target) return;
+      if (e.target.id === 'mem-name') memberEditor.name = e.target.value;
+      else if (e.target.id === 'mem-role-custom') memberEditor.customRole = e.target.value;
+      else if (e.target.id === 'mem-status') memberEditor.status = e.target.value;
+    });
+    el.settingsBody.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || !memberEditor) return;
+      if (e.target && e.target.id === 'mem-name') { e.preventDefault(); saveMemberFromSettings(); }
+    });
     el.infoBody.addEventListener('click', function (e) {
-      const btn = e.target.closest('[data-act="open-photo"]');
-      if (btn) { closeSheets(); setTimeout(function () { openLightbox(btn.getAttribute('data-id')); }, 240); }
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-act');
+      if (act === 'open-photo') { closeSheets(); setTimeout(function () { openLightbox(btn.getAttribute('data-id')); }, 240); return; }
+      if (act === 'rename-room') {
+        const input = $('#room-name');
+        const res = FT.renameRoom(currentRoomId, input ? input.value : '');
+        if (!res.ok) { toast(res.error); return; }
+        renderChatHeader();
+        renderView();
+        toast('방 이름을 바꿨어요');
+        closeSheets();
+        return;
+      }
+      if (act === 'select-multi') {
+        closeSheets();
+        setTimeout(function () { enterSelectMode(); }, 240);
+        return;
+      }
+      if (act === 'delete-room') {
+        if (!armButton(btn, '정말 방을 지울까요?')) return;
+        const res = FT.deleteRoom(currentRoomId);
+        if (!res.ok) { toast(res.error); return; }
+        closeSheets();
+        closeRoom();
+        toast('채팅방을 삭제했어요');
+      }
+    });
+
+    /* 사용 설명서 — 안드로이드 / 아이폰 탭 전환 */
+    el.guideBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-guide]');
+      if (!btn) return;
+      const tab = btn.getAttribute('data-guide');
+      if (tab === guideTab) return;
+      guideTab = tab;
+      renderGuide();
+    });
+
+    /* 공유받은 내용 — 방을 고르면 그 방으로 바로 전송 */
+    el.shareBody.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-share-room]');
+      if (btn) sendShareToRoom(btn.getAttribute('data-share-room'));
     });
 
     /* 라이트박스 */
     el.lightboxClose.addEventListener('click', closeLightbox);
     el.lightbox.addEventListener('click', function (e) {
       if (e.target === el.lightbox) closeLightbox();
+    });
+    if (el.lightboxEdit) el.lightboxEdit.addEventListener('click', function () {
+      const id = lightboxMsgId;
+      if (!id) return;
+      closeLightbox();
+      setTimeout(function () { openEditMessageSheet(id); }, 60);
+    });
+    if (el.lightboxDel) el.lightboxDel.addEventListener('click', function () {
+      const id = lightboxMsgId;
+      if (!id) return;
+      if (!armButton(el.lightboxDel, '정말 삭제?')) return;
+      FT.deleteMessage(id);
+      closeLightbox();
+      toast('사진을 삭제했어요');
+      if (currentRoomId) renderMessages(false);
+      if (currentTab === 'album') renderView();
     });
 
     /* 키보드 */
@@ -3072,6 +5525,14 @@
     /* 상태 저장 실패 */
     window.addEventListener('ft:storage-full', function () {
       toast('저장 공간이 가득 찼어요. 사진을 줄여 다시 시도해 주세요.');
+    });
+
+    /* 앱으로 돌아오면 안 읽은 톡 숫자 배지를 실제 개수로 맞춘다 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') scheduleBadgeSync();
+    });
+    window.addEventListener('focus', function () {
+      scheduleBadgeSync();
     });
   }
 
@@ -3088,6 +5549,8 @@
     renderAppbar();
     renderView();
     updateTabbar();
+    scheduleBadgeSync();
+    maybePlayMessageSound();
     if (currentRoomId) {
       renderChatHeader();
       renderPinnedBanner();
@@ -3108,7 +5571,10 @@
   function scheduleRead() {
     clearTimeout(readTimer);
     readTimer = setTimeout(function () {
-      if (currentRoomId) FT.markRead(currentRoomId);
+      if (currentRoomId) {
+        FT.markRead(currentRoomId);
+        scheduleBadgeSync(currentRoomId);
+      }
     }, 450);
   }
 
@@ -3166,6 +5632,8 @@
     el.baeminNewBody = $('#baemin-new-body');
     el.baeminSheet = $('#baemin-sheet');
     el.baeminBody = $('#baemin-body');
+    el.eatsSheet = $('#eats-sheet');
+    el.eatsBody = $('#eats-body');
     el.travelSheet = $('#travel-sheet');
     el.travelBody = $('#travel-body');
     el.composer = $('#composer');
@@ -3177,10 +5645,22 @@
     el.actionPreview = $('#action-preview');
     el.settingsSheet = $('#settings-sheet');
     el.settingsBody = $('#settings-body');
+    el.guideSheet = $('#guide-sheet');
+    el.guideBody = $('#guide-body');
+    el.shareSheet = $('#share-sheet');
+    el.shareBody = $('#share-body');
     el.infoSheet = $('#info-sheet');
     el.infoBody = $('#info-body');
     el.lightbox = $('#lightbox');
     el.lightboxClose = $('#lightbox-close');
+    el.lightboxCaption = $('#lightbox-caption');
+    el.lightboxEdit = $('#lightbox-edit');
+    el.lightboxDel = $('#lightbox-del');
+    el.selectBar = $('#select-bar');
+    el.editSheet = $('#edit-sheet');
+    el.editBody = $('#edit-body');
+    el.payedSheet = $('#pay-edit-sheet');
+    el.payedBody = $('#pay-edit-body');
     el.toast = $('#toast');
   }
 
@@ -3188,6 +5668,7 @@
     cacheElements();
     renderRoleChips();
     bindEvents();
+    setupViewport();
     renderStickerGrid();
     updateSendState();
 
@@ -3243,12 +5724,29 @@
 
     document.documentElement.classList.remove('ft-auto');
     if (FT.myId()) enterApp(); else showLogin();
+    scheduleBadgeSync();
 
     unsubState = FT.subscribe(function (state, meta) {
       if (meta && meta.joined) return;
       onStateChange();
     });
     FT.onTyping(onTyping);
+
+    // 알림을 눌러 앱이 열리면 해당 대화방을 바로 연다
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        const d = (e && e.data) || {};
+        if (d.type !== 'ft-open' && d.type !== 'ft-push') return;
+        // 알림이 지정한 방이 우선 — 저장된 마지막 화면 복원은 취소
+        clearTimeout(restoreRoomTimer);
+        restoreRoomTimer = null;
+        try {
+          const u = new URL(d.url || './', window.location.href);
+          const roomId = u.searchParams.get('room') || d.roomId;
+          if (roomId && FT.getRoom(roomId)) openRoom(roomId);
+        } catch (err) {}
+      });
+    }
 
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       const registerSW = function () {

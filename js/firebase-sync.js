@@ -5,7 +5,7 @@
    js/store.js 가 이 모듈을 불러와 사용합니다.
 
    구조
-     families/{familyId}                    가족 정보(멤버·방·공지·페이 장부·미션·계좌·쿠팡 장바구니·배민 주문판)
+     families/{familyId}                    가족 정보(멤버·방·공지·페이 장부·미션·계좌·쿠팡 장바구니·배민 주문판·쿠팡이츠 주문)
      families/{familyId}/messages/{msgId}   메시지(사진·파일은 리사이즈/제한된 dataURL)
                                            type: text·photo·sticker·link·file·pay·baemin·travel
                                            (travel 카드는 courseId만 담고, 55개 코스 본문은 data/courses.json을 함께 쓴다)
@@ -13,7 +13,7 @@
 
    사진은 브라우저에서 1000px 이하로 줄여 저장하므로
    Firestore 문서 1MB 제한 안에서 가족 규모 대화에 충분합니다.
-   (페이 장부·미션·장바구니·배민 주문판은 가족 문서 한 개에 함께 저장됩니다.)
+   (페이 장부·미션·장바구니·배민 주문판·쿠팡이츠 주문은 가족 문서 한 개에 함께 저장됩니다.)
    ========================================================= */
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -142,6 +142,7 @@ export async function createFirebaseSync(config, initial) {
     const payload = {
       familyName: nextMeta.familyName,
       inviteCode: nextMeta.inviteCode,
+      adminId: nextMeta.adminId,
       members: nextMeta.members,
       rooms: nextMeta.rooms,
       pins: nextMeta.pins,
@@ -151,6 +152,8 @@ export async function createFirebaseSync(config, initial) {
       calendarEvents: nextMeta.calendarEvents,
       shoppingItems: nextMeta.shoppingItems,
       baeminOrders: nextMeta.baeminOrders,
+      coupangEats: nextMeta.coupangEats,
+      travelPrefs: nextMeta.travelPrefs,
       rev: nextMeta.rev,
       updatedAt: Date.now()
     };
@@ -191,6 +194,29 @@ export async function createFirebaseSync(config, initial) {
       dbMod.doc(messagesRef, messageId),
       { deleted: true, text: '', image: null, stickerId: null, baemin: null, travel: null, link: null, file: null }
     );
+  }
+
+  /* 내 메시지 고치기 (텍스트·사진 메모) */
+  async function updateMessage(messageId, patch) {
+    const p = patch || {};
+    const payload = {};
+    if (typeof p.text === 'string') payload.text = p.text;
+    if (p.editedAt) payload.editedAt = p.editedAt;
+    if (p.pay) payload.pay = p.pay;
+    if (!Object.keys(payload).length) return;
+    await dbMod.updateDoc(dbMod.doc(messagesRef, messageId), payload);
+  }
+
+  /* 배민 주문판 삭제 — 가족 문서의 baeminOrders 배열에서만 걱정 없게 지운다 */
+  async function deleteBaeminOrder(orderId) {
+    if (!orderId) return;
+    const snap = await dbMod.getDoc(familyRef);
+    if (!snap.exists()) return;
+    const data = snap.data() || {};
+    const list = Array.isArray(data.baeminOrders) ? data.baeminOrders : [];
+    const next = list.filter(function (o) { return o && o.id !== orderId; });
+    if (next.length === list.length) return;
+    await dbMod.updateDoc(familyRef, { baeminOrders: next, updatedAt: Date.now() });
   }
 
   /* ---- 10MB 파일: 450KB 단위 청크로 나눠 messages/{id}_cNNN 문서로 저장 ----
@@ -243,6 +269,8 @@ export async function createFirebaseSync(config, initial) {
     addMessage: addMessage,
     markRead: markRead,
     deleteMessage: deleteMessage,
+    updateMessage: updateMessage,
+    deleteBaeminOrder: deleteBaeminOrder,
     addFileChunks: addFileChunks,
     getFileChunks: getFileChunks,
     deleteFileChunks: deleteFileChunks

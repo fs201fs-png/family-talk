@@ -13,7 +13,7 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.4.2';
+  const APP_VERSION = '1.5.8';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
@@ -26,6 +26,7 @@ window.FT = (function () {
   let remote = null;           // firebase 어댑터 (MODE='firebase'일 때)
   let remoteReady = false;     // 가족 문서를 한 번 읽어 반영을 마쳤는지
   let remoteNotice = '';
+  let remoteFamilyId = null;   // Firestore 가족방 id (푸시 알림 대상 기기 묶음)
   let lastSaveError = 0;
   const fileCache = Object.create(null);   // 내려받기용으로 조립한 파일(메모리에만, 저장 안 함)
 
@@ -275,6 +276,17 @@ window.FT = (function () {
         note: '현관 앞에 놓여 있어요', messageId: null, createdAt: at(-3, 11, 0), orderedAt: at(-3, 11, 20), arrivedAt: at(-1, 15, 20) }
     ];
 
+    /* --- 쿠팡이츠 가족 공동 주문 --- */
+    const coupangEats = [
+      { id: 'seed_eats1', store: '한입버거 송도점', url: 'https://www.coupangeats.com/', note: '',
+        roomId: 'r_family', createdBy: 'm_dad', createdAt: at(0, 12, 5), status: 'in_cart',
+        orderedAt: null, arrivedAt: null,
+        items: [
+          { id: 'seed_eatsi1', memberId: 'm_dad', menu: '치즈버거 세트', option: '감자튀김 · 콜라', qty: 1, price: 9500, addedAt: at(0, 12, 6) },
+          { id: 'seed_eatsi2', memberId: 'm_son', menu: '새우버거', option: '라지 세트', qty: 1, price: 8200, addedAt: at(0, 12, 8) }
+        ] }
+    ];
+
     /* --- 배민 가족 공동 주문판 --- */
     const baeminOrders = [
       { id: 'seed_bm1', title: '오늘 저녁 치킨', store: '땡초치킨 송도점', note: '오후 8시까지 담아 주세요',
@@ -292,6 +304,7 @@ window.FT = (function () {
       rev: 1,
       familyName: '우리 가족',
       inviteCode: '1234',
+      adminId: 'm_dad',
       members: members,
       rooms: rooms,
       messages: messages,
@@ -302,6 +315,7 @@ window.FT = (function () {
       calendarEvents: seedCalendarEvents(),
       shoppingItems: shoppingItems,
       baeminOrders: baeminOrders,
+      coupangEats: coupangEats,
       settings: { autoReply: true },
       createdAt: at(-30, 10, 0),
       updatedAt: Date.now()
@@ -320,7 +334,8 @@ window.FT = (function () {
       payAccounts: {},
       calendarEvents: [],
       shoppingItems: [],
-      baeminOrders: []
+      baeminOrders: [],
+      coupangEats: []
     });
   }
 
@@ -335,7 +350,7 @@ window.FT = (function () {
     return null;
   }
 
-  /* 예전 버전으로 저장된 상태에도 페이·공유 필드를 채워 넣는다 */
+  /* 예전 버전으로 저장된 상태에도 페이·공유·방장 필드를 채워 넣는다 */
   function normalize(s) {
     if (!Array.isArray(s.payLedger)) s.payLedger = [];
     if (!Array.isArray(s.missions)) s.missions = [];
@@ -343,7 +358,54 @@ window.FT = (function () {
     if (!Array.isArray(s.calendarEvents)) s.calendarEvents = isFirebaseMode() ? [] : seedCalendarEvents();
     if (!Array.isArray(s.shoppingItems)) s.shoppingItems = [];
     if (!Array.isArray(s.baeminOrders)) s.baeminOrders = [];
+    if (!Array.isArray(s.coupangEats)) s.coupangEats = [];
+    (s.baeminOrders || []).forEach(function (o) {
+      if (!o) return;
+      if (typeof o.link !== 'string') o.link = '';
+      if (!Array.isArray(o.items)) o.items = [];
+    });
+    (s.coupangEats || []).forEach(function (o) {
+      if (!o) return;
+      if (!Array.isArray(o.items)) o.items = [];
+      if (o.status !== 'ordered' && o.status !== 'arrived') o.status = 'in_cart';
+      if (typeof o.url !== 'string') o.url = '';
+    });
+    if (!s.travelPrefs || typeof s.travelPrefs !== 'object') s.travelPrefs = { hidden: [], notes: {} };
+    if (!Array.isArray(s.travelPrefs.hidden)) s.travelPrefs.hidden = [];
+    if (!s.travelPrefs.notes || typeof s.travelPrefs.notes !== 'object') s.travelPrefs.notes = {};
+    s.adminId = resolveAdmin(s);
     return s;
+  }
+
+  /* ---------------- 방장(관리자) ---------------- */
+  /* 방장은 가족 관리(구성원 추가·수정·삭제, 초대코드 변경·공유)를 할 수 있는 한 사람이다.
+     기존 가족방에 adminId 가 없으면 아빠 역할 → 이름(동경·건승) → 첫 구성원 순으로 정한다. */
+  function resolveAdmin(s) {
+    const src = s || state;
+    if (!src || !Array.isArray(src.members) || !src.members.length) return '';
+    const has = function (id) {
+      return !!id && src.members.some(function (m) { return m.id === id; });
+    };
+    if (has(src.adminId)) return src.adminId;
+    const byRole = src.members.find(function (m) { return m.role === '아빠'; });
+    if (byRole) return byRole.id;
+    const byName = src.members.find(function (m) { return m.name === '동경' || m.name === '건승'; });
+    if (byName) return byName.id;
+    return src.members[0].id;
+  }
+
+  function adminId() {
+    if (!state) return '';
+    const id = resolveAdmin(state);
+    if (id && state.adminId !== id) state.adminId = id;
+    return id;
+  }
+
+  /* id 를 주지 않으면 '나'가 방장인지 */
+  function isAdmin(id) {
+    const target = id || myId();
+    if (!target) return false;
+    return adminId() === target;
   }
 
   function persist() {
@@ -487,6 +549,8 @@ window.FT = (function () {
   function roomTitle(room) {
     if (!room) return '';
     if (room.type === 'group') return room.name || '우리 가족';
+    // 이름을 직접 바꾼 1:1 방은 상대 이름 대신 내가 정한 이름으로 보여 준다
+    if (room.customName && room.name) return room.name;
     const other = otherMember(room);
     return other ? other.name : '1:1 대화';
   }
@@ -527,7 +591,7 @@ window.FT = (function () {
     }
     if (message.type === 'baemin') {
       const o = baeminOrder((message.baemin || {}).orderId);
-      return '[배민] ' + (o ? o.title + ' · ' + fmtWon(baeminTotal(o)) + '원' : '공동 주문판');
+      return '[배민] ' + (o ? o.title + ' · ' + fmtWon(baeminTotal(o)) + '원' : '삭제된 주문판');
     }
     if (message.type === 'travel') {
       const c = travelCourse((message.travel || {}).courseId);
@@ -605,6 +669,9 @@ window.FT = (function () {
       });
     }
 
+    // 가족방에 방장이 아직 없으면 맨 처음 들어온 사람이 방장이 된다
+    if (!resolveAdmin(state)) state.adminId = member.id;
+
     saveSession({
       memberId: member.id,
       name: member.name,
@@ -627,6 +694,109 @@ window.FT = (function () {
     try { sessionStorage.removeItem(LEGACY_SESSION_KEY); } catch (e) {}
   }
 
+  /* ---------------- 가족 구성원 관리 (설정 시트) ---------------- */
+  function cleanField(value, max) {
+    return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').slice(0, max);
+  }
+  function sameMember(name, role, exceptId) {
+    return state.members.some(function (m) {
+      return m.id !== exceptId && m.name === name && m.role === role;
+    });
+  }
+
+  /* 가족 추가 — 그룹방 구성원으로도 자동으로 들어간다 (방장만) */
+  function addMember(input) {
+    if (!isAdmin()) return { ok: false, error: '방장만 관리할 수 있어요.' };
+    const p = input || {};
+    const name = cleanField(p.name, 10);
+    const role = cleanField(p.role, 10);
+    if (!name) return { ok: false, error: '이름을 입력해 주세요.' };
+    if (!role) return { ok: false, error: '역할을 선택해 주세요.' };
+    if (sameMember(name, role)) return { ok: false, error: '같은 이름·역할의 가족이 이미 있어요.' };
+
+    const member = {
+      id: uid('m'),
+      name: name,
+      role: role,
+      status: cleanField(p.status, 40),
+      color: COLORS[state.members.length % COLORS.length]
+    };
+    state.members.push(member);
+
+    state.rooms.forEach(function (r) {
+      if (r.type === 'group' && r.memberIds.indexOf(member.id) < 0) r.memberIds.push(member.id);
+    });
+    // 새 구성원은 지나간 대화를 이미 읽은 상태로 시작 (들어오자마자 미읽음이 쌓이지 않게)
+    state.messages.forEach(function (m) {
+      if (m.senderId !== member.id && !(m.readBy || []).includes(member.id)) {
+        (m.readBy = m.readBy || []).push(member.id);
+      }
+    });
+
+    persist();
+    emit({});
+    if (remote) {
+      remote.saveMeta(metaOf()).catch(function () {});
+      remote.saveMember(member).catch(function () {});
+    }
+    return { ok: true, member: member };
+  }
+
+  /* 이름·역할(·본인이면 상태메시지) 수정 — 방장은 다른 가족도, 그 외에는 본인만 */
+  function updateMember(id, patch) {
+    if (id !== myId() && !isAdmin()) return { ok: false, error: '방장만 관리할 수 있어요.' };
+    const m = state.members.find(function (x) { return x.id === id; });
+    if (!m) return { ok: false, error: '구성원을 찾을 수 없어요.' };
+    const p = patch || {};
+    const name = p.name === undefined ? m.name : cleanField(p.name, 10);
+    const role = p.role === undefined ? m.role : cleanField(p.role, 10);
+    if (!name) return { ok: false, error: '이름을 입력해 주세요.' };
+    if (!role) return { ok: false, error: '역할을 선택해 주세요.' };
+    if (sameMember(name, role, m.id)) return { ok: false, error: '같은 이름·역할의 가족이 이미 있어요.' };
+
+    m.name = name;
+    m.role = role;
+    if (p.status !== undefined) m.status = cleanField(p.status, 40);
+
+    // 본인 정보를 바꾸면 저장된 입장 정보도 함께 맞춘다 (다음에 열 때 같은 사람으로 입장)
+    const s = readSession();
+    if (s && s.memberId === m.id) {
+      s.name = m.name;
+      s.role = m.role;
+      saveSession(s);
+    }
+
+    persist();
+    emit({});
+    if (remote) {
+      remote.saveMeta(metaOf()).catch(function () {});
+      remote.saveMember(m).catch(function () {});
+    }
+    return { ok: true, member: m };
+  }
+
+  /* 가족 삭제 — 본인은 지울 수 없고, 지난 기록은 그대로 남긴다 (방장만) */
+  function removeMember(id) {
+    if (!isAdmin()) return { ok: false, error: '방장만 관리할 수 있어요.' };
+    const target = state.members.find(function (m) { return m.id === id; });
+    if (!target) return { ok: false, error: '구성원을 찾을 수 없어요.' };
+    if (id === myId()) return { ok: false, error: '나 자신은 삭제할 수 없어요.' };
+    if (state.members.length <= 1) return { ok: false, error: '마지막 가족은 삭제할 수 없어요.' };
+
+    state.members = state.members.filter(function (m) { return m.id !== id; });
+    state.rooms = state.rooms.filter(function (r) {
+      // 그 사람과의 1:1 방은 목록에서 정리한다 (메시지는 남아 있어도 대화방 목록에 뜨지 않는다)
+      if (r.type === 'direct') return r.memberIds.indexOf(id) < 0;
+      r.memberIds = r.memberIds.filter(function (mid) { return mid !== id; });
+      return true;
+    });
+
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, member: target };
+  }
+
   function updateProfile(patch) {
     const m = me();
     if (!m) return false;
@@ -645,6 +815,7 @@ window.FT = (function () {
   }
 
   function changeInviteCode(next) {
+    if (!isAdmin()) return { ok: false, error: '방장만 관리할 수 있어요.' };
     next = String(next || '').trim().replace(/\s+/g, '');
     if (!/^[0-9A-Za-z가-힣]{4,8}$/.test(next)) {
       return { ok: false, error: '초대코드는 공백 없이 4~8자리로 정해 주세요.' };
@@ -741,6 +912,9 @@ window.FT = (function () {
     persist();
     emit({ sent: msg.id });
     if (remote) remote.addMessage(msg).catch(function () {});
+    if (window.FTPush && typeof window.FTPush.notify === 'function') {
+      try { window.FTPush.notify(msg, room); } catch (e) {}
+    }
     if (autoReplyOn() && remote == null) scheduleReply(roomId, msg);
     return msg;
   }
@@ -765,6 +939,72 @@ window.FT = (function () {
     emit({});
     if (remote) remote.deleteMessage(messageId).catch(function () {});
     return true;
+  }
+
+  /* 내가 보낸 글(텍스트·사진 메모) 고치기 — 고치면 메시지에 (수정됨) 표시가 붙는다 */
+  function updateMessage(messageId, patch) {
+    const msg = state.messages.find(function (m) { return m.id === messageId; });
+    if (!msg) return { ok: false, error: '메시지를 찾을 수 없어요.' };
+    if (msg.deleted) return { ok: false, error: '삭제된 메시지는 고칠 수 없어요.' };
+    if (msg.senderId !== myId()) return { ok: false, error: '내가 보낸 메시지만 고칠 수 있어요.' };
+    if (msg.type !== 'text' && msg.type !== 'photo') return { ok: false, error: '이 메시지는 글을 고칠 수 없어요.' };
+    const p = patch || {};
+    const text = String(p.text == null ? msg.text : p.text).trim().slice(0, msg.type === 'photo' ? 300 : 1000);
+    if (!text && msg.type === 'text') return { ok: false, error: '내용을 적어 주세요.' };
+    if (text === String(msg.text || '')) return { ok: true, message: msg, changed: false };
+    msg.text = text;
+    msg.editedAt = Date.now();
+    persist();
+    emit({});
+    if (remote) {
+      if (remote.updateMessage) remote.updateMessage(messageId, { text: text, editedAt: msg.editedAt }).catch(function () {});
+      else remote.addMessage(msg).catch(function () {});
+    }
+    return { ok: true, message: msg, changed: true };
+  }
+
+  /* 여러 메시지 한 번에 삭제 — 삭제된 개수를 돌려준다 */
+  function deleteMessages(messageIds) {
+    const ids = (messageIds || []).filter(function (v) { return !!v; });
+    let count = 0;
+    ids.forEach(function (id) {
+      const msg = state.messages.find(function (m) { return m.id === id; });
+      if (!msg || msg.deleted) return;
+      if (deleteMessage(id)) count++;
+    });
+    return { ok: true, count: count };
+  }
+
+  /* ---------------- 대화방 이름 바꾸기 · 지우기 ---------------- */
+  function renameRoom(roomId, name) {
+    const room = getRoom(roomId);
+    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+    const next = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (!next) return { ok: false, error: '방 이름을 적어 주세요.' };
+    room.name = next;
+    room.customName = true;
+    if (room.type === 'group') room.customName = false;   // 단톡방은 name 자체가 제목
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, room: room };
+  }
+
+  /* 채팅방 삭제 — 방 목록에서 빼고 그 방의 메시지는 '삭제된 메시지'로 바꾼다.
+     마지막 남은 방은 지울 수 없다(들어갈 곳이 사라지지 않게). */
+  function deleteRoom(roomId) {
+    const room = getRoom(roomId);
+    if (!room) return { ok: false, error: '대화방을 찾을 수 없어요.' };
+    if ((state.rooms || []).length <= 1) return { ok: false, error: '마지막 남은 대화방은 지울 수 없어요.' };
+    messagesOf(roomId).forEach(function (m) { if (!m.deleted) deleteMessage(m.id); });
+    const i = state.rooms.findIndex(function (r) { return r.id === roomId; });
+    if (i >= 0) state.rooms.splice(i, 1);
+    Object.keys(state.pins).forEach(function (rid) { if (rid === roomId) delete state.pins[rid]; });
+    if (state.pinnedRoomId === roomId) delete state.pinnedRoomId;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, room: room };
   }
 
   /* =========================================================
@@ -843,6 +1083,11 @@ window.FT = (function () {
     persist();
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    const room = getRoom(roomId);
+    const msg = state.messages.find(function (m) { return m.id === messageId; });
+    if (room && msg && window.FTPush && typeof window.FTPush.notice === 'function') {
+      try { window.FTPush.notice(room, previewOf(msg)); } catch (e) {}
+    }
     return true;
   }
   function unpin(roomId) {
@@ -1065,16 +1310,90 @@ window.FT = (function () {
   function travelCourseOfMessage(message) {
     return message && message.travel ? travelCourse(message.travel.courseId) : null;
   }
-  function sendTravel(roomId, courseId) {
+  function sendTravel(roomId, courseId, opts) {
     const course = travelCourse(courseId);
     if (!course) return { ok: false, error: '여행 코스를 찾을 수 없어요.' };
+    const o = opts || {};
+    const travel = { courseId: course.id, title: course.title, category: course.category };
+    if (o.durationLabel) travel.durationLabel = String(o.durationLabel).slice(0, 12);
+    if (o.nights != null) travel.nights = Number(o.nights) || 0;
+    if (o.days != null) travel.days = Number(o.days) || 0;
+    if (o.estimateTotal != null) travel.estimateTotal = Math.max(0, Math.round(Number(o.estimateTotal) || 0));
+    if (o.people != null) travel.people = Number(o.people) || 0;
+    if (o.modeLabel) travel.modeLabel = String(o.modeLabel).slice(0, 12);
     const msg = sendMessage(roomId, {
       type: 'travel',
-      text: course.title,
-      travel: { courseId: course.id, title: course.title, category: course.category }
+      text: course.title + (o.durationLabel ? ' · ' + o.durationLabel : ''),
+      travel: travel
     });
     if (!msg) return { ok: false, error: '채팅방을 찾을 수 없어요.' };
     return { ok: true, message: msg, course: course };
+  }
+
+  /* ---------------- 내 여행 취향 (숨긴 코스 · 내 메모/제목) ---------------- */
+  function travelPrefsOf() {
+    if (!state.travelPrefs || typeof state.travelPrefs !== 'object') state.travelPrefs = { hidden: [], notes: {} };
+    if (!Array.isArray(state.travelPrefs.hidden)) state.travelPrefs.hidden = [];
+    if (!state.travelPrefs.notes || typeof state.travelPrefs.notes !== 'object') state.travelPrefs.notes = {};
+    return state.travelPrefs;
+  }
+  function travelPref(courseId) {
+    const notes = travelPrefsOf().notes;
+    return notes[courseId] || null;
+  }
+  function travelHidden(courseId) {
+    return travelPrefsOf().hidden.indexOf(courseId) >= 0;
+  }
+  function travelTitle(course) {
+    if (!course) return '';
+    const pref = travelPref(course.id);
+    return (pref && pref.title) ? pref.title : course.title;
+  }
+  function travelMemo(courseId) {
+    const pref = travelPref(courseId);
+    return (pref && pref.memo) ? pref.memo : '';
+  }
+  function hideTravelCourse(courseId) {
+    const course = travelCourse(courseId);
+    if (!course) return { ok: false, error: '여행 코스를 찾을 수 없어요.' };
+    const hidden = travelPrefsOf().hidden;
+    if (hidden.indexOf(courseId) < 0) hidden.push(courseId);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true };
+  }
+  function showTravelCourse(courseId) {
+    const hidden = travelPrefsOf().hidden;
+    const i = hidden.indexOf(courseId);
+    if (i >= 0) hidden.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true };
+  }
+  function restoreTravelCourses() {
+    travelPrefsOf().hidden = [];
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true };
+  }
+  function updateTravelNote(courseId, patch) {
+    const course = travelCourse(courseId);
+    if (!course) return { ok: false, error: '여행 코스를 찾을 수 없어요.' };
+    const prefs = travelPrefsOf();
+    const p = patch || {};
+    const next = Object.assign({}, prefs.notes[courseId] || {});
+    if (typeof p.title === 'string') next.title = p.title.trim().slice(0, 40);
+    if (typeof p.memo === 'string') next.memo = p.memo.trim().slice(0, 400);
+    next.updatedAt = Date.now();
+    if (!next.title && !next.memo) delete prefs.notes[courseId];
+    else prefs.notes[courseId] = next;
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, pref: prefs.notes[courseId] || null };
   }
 
   function familyRoomId() {
@@ -1218,6 +1537,124 @@ window.FT = (function () {
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true, entry: entry };
+  }
+
+  /* 용돈·미션 보상 기록 고치기 (금액·메모) — N빵 정산은 updateSplit */
+  function updatePayEntry(entryId, patch) {
+    const entry = payEntry(entryId);
+    if (!entry) return { ok: false, error: '내역을 찾을 수 없어요.' };
+    if (entry.kind === 'split') return updateSplit(entryId, patch);
+    if (entry.kind === 'mission') return { ok: false, error: '미션 보상은 미션에서 고쳐 주세요.' };
+    const p = patch || {};
+    if (p.amount != null) {
+      const amount = cleanAmount(p.amount);
+      if (amount < 100) return { ok: false, error: '금액은 100원 이상으로 정해 주세요.' };
+      if (amount > 1000000) return { ok: false, error: '한 번에 100만원까지예요.' };
+      entry.amount = amount;
+    }
+    if (typeof p.memo === 'string') entry.memo = p.memo.trim().slice(0, 60);
+    if (entry.messageId) {
+      const msg = state.messages.find(function (m) { return m.id === entry.messageId; });
+      if (msg && !msg.deleted) {
+        msg.text = entry.memo || '';
+        if (msg.pay) msg.pay = Object.assign({}, msg.pay, { amount: entry.amount });
+        if (remote && remote.updateMessage) remote.updateMessage(msg.id, { text: msg.text, pay: msg.pay }).catch(function () {});
+      }
+    }
+    entry.editedAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry };
+  }
+
+  /* N빵 정산 고치기 (총액·메모) — 참여자와 이미 정산한 사람은 그대로 두고 금액만 다시 나눈다 */
+  function updateSplit(entryId, patch) {
+    const entry = payEntry(entryId);
+    if (!entry || entry.kind !== 'split') return { ok: false, error: '정산 항목을 찾을 수 없어요.' };
+    const p = patch || {};
+    const parts = entry.participants || [];
+    if (p.total != null) {
+      const total = cleanAmount(p.total);
+      if (total < 100) return { ok: false, error: '총액은 100원 이상으로 입력해 주세요.' };
+      if (total > 5000000) return { ok: false, error: '한 번에 500만원까지 정산할 수 있어요.' };
+      const shares = splitShares(total, Math.max(1, parts.length));
+      parts.forEach(function (person, i) { person.amount = shares[i]; });
+      entry.total = total;
+    }
+    if (typeof p.memo === 'string') entry.memo = p.memo.trim().slice(0, 60) || 'N빵 정산';
+    if (entry.messageId) {
+      const msg = state.messages.find(function (m) { return m.id === entry.messageId; });
+      if (msg && !msg.deleted) {
+        msg.text = entry.memo || '';
+        if (msg.pay) msg.pay = Object.assign({}, msg.pay, { total: entry.total });
+        if (remote && remote.updateMessage) remote.updateMessage(msg.id, { text: msg.text, pay: msg.pay }).catch(function () {});
+      }
+    }
+    entry.editedAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry };
+  }
+
+  /* 페이 기록 삭제 — 기록과 그 기록의 채팅 카드를 함께 지운다 */
+  function deletePayEntry(entryId) {
+    const i = (state.payLedger || []).findIndex(function (e) { return e.id === entryId; });
+    if (i < 0) return { ok: false, error: '내역을 찾을 수 없어요.' };
+    const entry = state.payLedger[i];
+    state.payLedger.splice(i, 1);
+    (state.baeminOrders || []).forEach(function (o) {
+      if (o.payEntryId === entryId) o.payEntryId = null;
+    });
+    if (entry.messageId) deleteMessage(entry.messageId);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, entry: entry };
+  }
+  function deleteSplit(entryId) {
+    const entry = payEntry(entryId);
+    if (!entry || entry.kind !== 'split') return { ok: false, error: '정산 항목을 찾을 수 없어요.' };
+    return deletePayEntry(entryId);
+  }
+
+  /* 미션 고치기·삭제 — 아직 지급 전(open)인 미션만 */
+  function updateMission(missionId, patch) {
+    const mission = (state.missions || []).find(function (m) { return m.id === missionId; });
+    if (!mission) return { ok: false, error: '미션을 찾을 수 없어요.' };
+    if (mission.status === 'done') return { ok: false, error: '이미 지급한 미션은 고칠 수 없어요.' };
+    const p = patch || {};
+    if (typeof p.title === 'string') {
+      const title = p.title.trim().slice(0, 30);
+      if (!title) return { ok: false, error: '미션 이름을 적어 주세요.' };
+      mission.title = title;
+    }
+    if (p.reward != null) {
+      const reward = cleanAmount(p.reward);
+      if (reward < 100) return { ok: false, error: '보상은 100원 이상으로 정해 주세요.' };
+      if (reward > 100000) return { ok: false, error: '한 미션 보상은 10만원까지예요.' };
+      mission.reward = reward;
+    }
+    if (p.assigneeId && state.members.some(function (m) { return m.id === p.assigneeId; })) {
+      mission.assigneeId = p.assigneeId;
+    }
+    mission.editedAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, mission: mission };
+  }
+  function deleteMission(missionId) {
+    const i = (state.missions || []).findIndex(function (m) { return m.id === missionId; });
+    if (i < 0) return { ok: false, error: '미션을 찾을 수 없어요.' };
+    const mission = state.missions[i];
+    if (mission.status === 'done') return { ok: false, error: '이미 지급한 미션은 지울 수 없어요.' };
+    state.missions.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, mission: mission };
   }
 
   function savePayAccount(patch) {
@@ -1433,18 +1870,32 @@ window.FT = (function () {
     return baeminOrder((message.baemin || {}).orderId);
   }
 
+  /* 배민 '함께주문' 링크 정리 — 주소만 넣어도 https:// 를 붙여 준다 */
+  function cleanBaeminLink(link) {
+    let url = String(link || '').trim();
+    if (!url) return '';
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+    return /^https?:\/\/[^\s]+$/i.test(url) ? url.slice(0, 300) : '';
+  }
+
   function createBaeminOrder(opts) {
     const id = myId();
     if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
     const o = opts || {};
-    const title = String(o.title || '').trim().slice(0, 30);
-    if (!title) return { ok: false, error: '주문판 제목을 적어 주세요.' };
+    const store = String(o.store || '').trim().slice(0, 30);
+    const link = cleanBaeminLink(o.link);
+    if (o.link && !link) return { ok: false, error: '배민 함께주문 링크 형식을 확인해 주세요.' };
+    let title = String(o.title || '').trim().slice(0, 30);
+    if (!title) title = store ? (store + ' 함께주문').slice(0, 30) : (link ? '배민 함께주문' : '');
+    if (!title) return { ok: false, error: '가게명을 적거나 함께주문 링크를 넣어 주세요.' };
     let roomId = o.roomId;
     if (!roomId || !getRoom(roomId)) roomId = familyRoomId();
     if (!roomId) return { ok: false, error: '주문판을 올릴 대화방이 없어요.' };
     const order = {
-      id: uid('bm'), title: title, store: String(o.store || '').trim().slice(0, 30),
+      id: uid('bm'), title: title, store: store,
       note: String(o.note || '').trim().slice(0, 40),
+      when: String(o.when || '').trim().slice(0, 30),
+      link: link,
       roomId: roomId, createdBy: id, createdAt: Date.now(), status: 'open',
       closedAt: null, payEntryId: null, messageId: null, items: []
     };
@@ -1455,6 +1906,27 @@ window.FT = (function () {
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true, order: order, message: msg };
+  }
+
+  /* 주문판 머리말(제목·가게명·희망 시간·마감 메모) 다듬기 — 마감 전에 누구나 */
+  function updateBaeminOrder(orderId, patch) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    if (order.status === 'closed') return { ok: false, error: '마감된 주문판이에요.' };
+    const p = patch || {};
+    if (typeof p.title === 'string' && p.title.trim()) order.title = p.title.trim().slice(0, 30);
+    if (typeof p.store === 'string') order.store = p.store.trim().slice(0, 30);
+    if (typeof p.note === 'string') order.note = p.note.trim().slice(0, 40);
+    if (typeof p.when === 'string') order.when = p.when.trim().slice(0, 30);
+    if (typeof p.link === 'string') {
+      const link = cleanBaeminLink(p.link);
+      if (p.link.trim() && !link) return { ok: false, error: '배민 함께주문 링크 형식을 확인해 주세요.' };
+      order.link = link;
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order };
   }
 
   function addBaeminItem(orderId, opts) {
@@ -1517,7 +1989,8 @@ window.FT = (function () {
     if (order.status === 'closed') return { ok: false, error: '이미 주문을 마감했어요.' };
     if (!myId()) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
     const total = baeminTotal(order);
-    if (total < 100) return { ok: false, error: '메뉴를 하나 이상 담아 주세요.' };
+    if (!baeminItems(order).length) return { ok: false, error: '메뉴를 하나 이상 담아 주세요.' };
+    if (total < 100) return { ok: false, error: '금액을 아는 메뉴가 없어요. 가격을 채운 뒤 마감해 주세요.' };
     const ids = [];
     baeminItems(order).forEach(function (i) {
       if (i.memberId && ids.indexOf(i.memberId) < 0) ids.push(i.memberId);
@@ -1535,6 +2008,286 @@ window.FT = (function () {
     emit({});
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true, order: order, entry: res.entry, total: total, participants: participantIds.length };
+  }
+
+  /* 주문판 자체를 지운다 — 목록에서 빼고, 채팅방의 주문판 카드는 '삭제된 주문판'으로 남긴다 */
+  function deleteBaeminOrder(orderId) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    const i = (state.baeminOrders || []).findIndex(function (o) { return o.id === orderId; });
+    if (i >= 0) state.baeminOrders.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) {
+      if (remote.deleteBaeminOrder) remote.deleteBaeminOrder(orderId).catch(function () {});
+      else remote.saveMeta(metaOf()).catch(function () {});
+    }
+    return { ok: true, order: order };
+  }
+
+  /* 배민 함께주문 링크를 가족방에 그대로 올린다 — 가족이 링크만 누르면 같이 담을 수 있다 */
+  function shareBaeminOrder(orderId) {
+    const order = baeminOrder(orderId);
+    if (!order) return { ok: false, error: '주문판을 찾을 수 없어요.' };
+    const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
+    if (!roomId) return { ok: false, error: '공유할 가족방이 없어요.' };
+    const items = baeminItems(order);
+    const lines = ['🛵 배민 함께주문 · ' + (order.store || order.title)];
+    if (order.link) lines.push(order.link);
+    if (order.when) lines.push('🕒 ' + order.when);
+    if (order.note) lines.push('⏰ ' + order.note);
+    if (items.length) {
+      lines.push('');
+      items.forEach(function (i) {
+        const who = state.members.find(function (m) { return m.id === i.memberId; });
+        lines.push('· ' + (who ? who.name : '가족') + ': ' + i.menu +
+          (i.option ? ' (' + i.option + ')' : '') + ' ×' + i.qty);
+      });
+      lines.push('총 ' + fmtWon(baeminTotal(order)) + '원');
+    }
+    lines.push('');
+    lines.push('링크 눌러 같이 담고, 결제하면 N빵으로 나눠요');
+    const msg = sendMessage(roomId, { type: 'text', text: lines.join('\n').slice(0, 1000) });
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, message: msg, roomId: roomId };
+  }
+
+  /* =========================================================
+     🍽️ 쿠팡이츠 가족 공동 주문 (가게·메뉴 상세 · 상태 · 합계)
+     ========================================================= */
+  function eatsStatusRank(status) {
+    if (status === 'arrived') return 2;
+    if (status === 'ordered') return 1;
+    return 0;
+  }
+
+  function coupangEatsList() {
+    return (state.coupangEats || []).slice().sort(function (a, b) {
+      const ra = eatsStatusRank(a.status), rb = eatsStatusRank(b.status);
+      if (ra !== rb) return ra - rb;
+      return b.createdAt - a.createdAt;
+    });
+  }
+  function coupangEatsStore(storeId) {
+    if (!storeId) return null;
+    return (state.coupangEats || []).find(function (o) { return o.id === storeId; }) || null;
+  }
+  function coupangEatsItems(order) {
+    if (!order) return [];
+    return (order.items || []).slice().sort(function (a, b) { return a.addedAt - b.addedAt; });
+  }
+  function coupangEatsStoreTotal(order) {
+    return coupangEatsItems(order).reduce(function (sum, i) {
+      return sum + Math.round((Number(i.price) || 0) * (Number(i.qty) || 0));
+    }, 0);
+  }
+  function coupangEatsTotal() {
+    return (state.coupangEats || []).reduce(function (sum, o) {
+      return sum + coupangEatsStoreTotal(o);
+    }, 0);
+  }
+  function coupangEatsCounts() {
+    const out = { cart: 0, ordered: 0, arrived: 0, total: 0 };
+    (state.coupangEats || []).forEach(function (o) {
+      const rank = eatsStatusRank(o.status);
+      if (rank === 2) out.arrived++;
+      else if (rank === 1) out.ordered++;
+      else out.cart++;
+    });
+    out.total = out.cart + out.ordered + out.arrived;
+    return out;
+  }
+  function coupangEatsMemberTotals(order) {
+    const map = {};
+    coupangEatsItems(order).forEach(function (i) {
+      if (!map[i.memberId]) map[i.memberId] = { memberId: i.memberId, amount: 0, count: 0 };
+      map[i.memberId].amount += Math.round((Number(i.price) || 0) * (Number(i.qty) || 0));
+      map[i.memberId].count += (Number(i.qty) || 0);
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  function cleanEatsUrl(url) {
+    let u = String(url || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+    return /^https?:\/\/[^\s]+$/i.test(u) ? u.slice(0, 300) : '';
+  }
+
+  function createCoupangEatsStore(opts) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const store = String(o.store || '').trim().slice(0, 30);
+    if (!store) return { ok: false, error: '가게명을 적어 주세요.' };
+    const url = cleanEatsUrl(o.url);
+    if (o.url && !url) return { ok: false, error: '쿠팡이츠 링크 형식을 확인해 주세요.' };
+    let roomId = o.roomId;
+    if (!roomId || !getRoom(roomId)) roomId = familyRoomId();
+    const order = {
+      id: uid('ce'), store: store, url: url, note: String(o.note || '').trim().slice(0, 40),
+      roomId: roomId || null, createdBy: id, createdAt: Date.now(), status: 'in_cart',
+      orderedAt: null, arrivedAt: null, items: []
+    };
+    state.coupangEats.push(order);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order };
+  }
+
+  /* 메뉴 한 줄 담기 — 같은 가게의 진행 중(담김) 주문이 있으면 거기에 붙는다 */
+  function addCoupangEatsItem(opts) {
+    const id = myId();
+    if (!id) return { ok: false, error: '먼저 가족톡에 입장해 주세요.' };
+    const o = opts || {};
+    const menu = String(o.menu || '').trim().slice(0, 40);
+    if (!menu) return { ok: false, error: '메뉴 이름을 적어 주세요.' };
+    let order = o.storeId ? coupangEatsStore(o.storeId) : null;
+    if (order && eatsStatusRank(order.status) > 0) return { ok: false, error: '이미 주문한 가게예요. 메뉴는 새 주문으로 담아 주세요.' };
+    if (!order) {
+      const store = String(o.store || '').trim().slice(0, 30);
+      if (!store) return { ok: false, error: '가게명을 적어 주세요.' };
+      const url = cleanEatsUrl(o.url);
+      if (o.url && !url) return { ok: false, error: '쿠팡이츠 링크 형식을 확인해 주세요.' };
+      const same = (state.coupangEats || []).find(function (s) {
+        return s.status === 'in_cart' && s.store === store;
+      });
+      if (same) {
+        order = same;
+        if (url && !order.url) order.url = url;
+      } else {
+        const made = createCoupangEatsStore({ store: store, url: url, roomId: o.roomId });
+        if (!made.ok) return made;
+        order = made.order;
+      }
+    } else if (o.url && !order.url) {
+      order.url = cleanEatsUrl(o.url);
+    }
+    const member = state.members.find(function (m) { return m.id === o.memberId; }) || me();
+    if (!member) return { ok: false, error: '메뉴를 담을 가족을 골라 주세요.' };
+    const item = {
+      id: uid('cei'), memberId: member.id, menu: menu,
+      option: String(o.option || '').trim().slice(0, 40),
+      qty: Math.max(1, Math.min(20, Math.round(Number(o.qty) || 1))),
+      price: Math.min(200000, cleanAmount(o.price)), addedAt: Date.now()
+    };
+    order.items = order.items || [];
+    order.items.push(item);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, item: item };
+  }
+
+  function updateCoupangEatsItem(storeId, itemId, patch) {
+    const order = coupangEatsStore(storeId);
+    if (!order) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
+    if (eatsStatusRank(order.status) > 0) return { ok: false, error: '이미 주문한 가게의 메뉴는 고칠 수 없어요.' };
+    const item = (order.items || []).find(function (i) { return i.id === itemId; });
+    if (!item) return { ok: false, error: '메뉴를 찾을 수 없어요.' };
+    const p = patch || {};
+    if (typeof p.menu === 'string' && p.menu.trim()) item.menu = p.menu.trim().slice(0, 40);
+    if (typeof p.option === 'string') item.option = p.option.trim().slice(0, 40);
+    if (p.qty != null) item.qty = Math.max(1, Math.min(20, Math.round(Number(p.qty) || 1)));
+    if (p.price != null) item.price = Math.min(200000, cleanAmount(p.price));
+    if (p.memberId && state.members.some(function (m) { return m.id === p.memberId; })) item.memberId = p.memberId;
+    if (typeof p.store === 'string' && p.store.trim()) order.store = p.store.trim().slice(0, 30);
+    if (typeof p.url === 'string') order.url = cleanEatsUrl(p.url);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, item: item, order: order };
+  }
+
+  function removeCoupangEatsItem(storeId, itemId) {
+    const order = coupangEatsStore(storeId);
+    if (!order) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
+    const i = (order.items || []).findIndex(function (x) { return x.id === itemId; });
+    if (i < 0) return { ok: false, error: '메뉴를 찾을 수 없어요.' };
+    order.items.splice(i, 1);
+    // 메뉴가 다 빠지면 빈 가게 카드는 남기지 않는다
+    if (!order.items.length) {
+      const k = (state.coupangEats || []).findIndex(function (o) { return o.id === order.id; });
+      if (k >= 0) state.coupangEats.splice(k, 1);
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order };
+  }
+
+  /* 진행 상태 — 담김 → 주문완료 → 배달완료 (되돌리기도 허용) */
+  function setCoupangEatsStatus(storeId, status) {
+    const order = coupangEatsStore(storeId);
+    if (!order) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
+    if (status !== 'in_cart' && status !== 'ordered' && status !== 'arrived') {
+      return { ok: false, error: '알 수 없는 상태예요.' };
+    }
+    if (status !== 'in_cart' && !coupangEatsItems(order).length) {
+      return { ok: false, error: '메뉴를 하나 이상 담아 주세요.' };
+    }
+    order.status = status;
+    if (status === 'ordered') order.orderedAt = Date.now();
+    if (status === 'arrived') {
+      order.arrivedAt = Date.now();
+      if (!order.orderedAt) order.orderedAt = Date.now();
+    }
+    if (status === 'in_cart') { order.orderedAt = null; order.arrivedAt = null; }
+    const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
+    let msg = null;
+    if (roomId && status !== 'in_cart') {
+      const total = coupangEatsStoreTotal(order);
+      msg = sendMessage(roomId, {
+        type: 'text',
+        text: (status === 'ordered' ? '🍽️ 쿠팡이츠 주문 완료 · ' : '🛵 쿠팡이츠 배달 완료 · ') +
+          order.store + ' · ' + fmtWon(total) + '원' + (status === 'arrived' ? ' 도착!' : '')
+      });
+    }
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order, message: msg };
+  }
+
+  /* 쿠팡이츠 가게 링크 + 담은 메뉴를 가족방에 공유 */
+  function shareCoupangEatsStore(storeId) {
+    const order = coupangEatsStore(storeId);
+    if (!order) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
+    const roomId = getRoom(order.roomId) ? order.roomId : familyRoomId();
+    if (!roomId) return { ok: false, error: '공유할 가족방이 없어요.' };
+    const items = coupangEatsItems(order);
+    const lines = ['🍽️ 쿠팡이츠 · ' + order.store];
+    if (order.url) lines.push(order.url);
+    if (order.note) lines.push('📝 ' + order.note);
+    if (items.length) {
+      lines.push('');
+      items.forEach(function (i) {
+        const who = state.members.find(function (m) { return m.id === i.memberId; });
+        lines.push('· ' + (who ? who.name : '가족') + ': ' + i.menu +
+          (i.option ? ' (' + i.option + ')' : '') + ' ×' + i.qty +
+          (Number(i.price) > 0 ? ' · ' + fmtWon(i.price * i.qty) + '원' : ''));
+      });
+      lines.push('합계 ' + fmtWon(coupangEatsStoreTotal(order)) + '원');
+    }
+    const msg = sendMessage(roomId, { type: 'text', text: lines.join('\n').slice(0, 1000) });
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, message: msg, roomId: roomId };
+  }
+
+  function deleteCoupangEatsStore(storeId) {
+    const i = (state.coupangEats || []).findIndex(function (o) { return o.id === storeId; });
+    if (i < 0) return { ok: false, error: '가게 주문을 찾을 수 없어요.' };
+    const order = state.coupangEats[i];
+    state.coupangEats.splice(i, 1);
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, order: order };
   }
 
   /* ---------------- 공유(링크·파일) 모아보기 ---------------- */
@@ -1731,6 +2484,28 @@ window.FT = (function () {
     if (remote) remote.saveMeta(metaOf()).catch(function () {});
     return { ok: true };
   }
+  function updateCalendarEvent(eventId, patch) {
+    const event = (state.calendarEvents || []).find(function (e) { return e.id === eventId; });
+    if (!event) return { ok: false, error: '일정을 찾을 수 없어요.' };
+    const p = patch || {};
+    if (typeof p.title === 'string') {
+      const title = p.title.trim().slice(0, 40);
+      if (!title) return { ok: false, error: '일정 제목을 적어 주세요.' };
+      event.title = title;
+    }
+    if (p.date != null) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.date))) return { ok: false, error: '날짜를 골라 주세요.' };
+      event.date = String(p.date);
+    }
+    if (p.time != null) event.time = /^\d{2}:\d{2}$/.test(String(p.time)) ? String(p.time) : '';
+    if (typeof p.place === 'string') event.place = p.place.trim().slice(0, 40);
+    if (typeof p.memo === 'string') event.memo = p.memo.trim().slice(0, 200);
+    event.editedAt = Date.now();
+    persist();
+    emit({});
+    if (remote) remote.saveMeta(metaOf()).catch(function () {});
+    return { ok: true, event: event };
+  }
 
   /* ---------------- 포맷 ---------------- */
   function fmtTime(ts) {
@@ -1766,6 +2541,7 @@ window.FT = (function () {
     return {
       familyName: state.familyName,
       inviteCode: state.inviteCode,
+      adminId: adminId(),
       members: state.members,
       rooms: state.rooms,
       pins: state.pins,
@@ -1775,6 +2551,8 @@ window.FT = (function () {
       calendarEvents: state.calendarEvents,
       shoppingItems: state.shoppingItems,
       baeminOrders: state.baeminOrders,
+      coupangEats: state.coupangEats,
+      travelPrefs: travelPrefsOf(),
       createdAt: state.createdAt,
       rev: state.rev
     };
@@ -1786,6 +2564,7 @@ window.FT = (function () {
     if (meta.members) state.members = meta.members;
     if (meta.rooms) state.rooms = meta.rooms;
     if (meta.pins) state.pins = meta.pins;
+    if (meta.adminId) state.adminId = meta.adminId;
     if (meta.inviteCode) state.inviteCode = meta.inviteCode;
     if (meta.familyName) state.familyName = meta.familyName;
     if (Array.isArray(meta.payLedger)) state.payLedger = meta.payLedger;
@@ -1794,6 +2573,8 @@ window.FT = (function () {
     if (Array.isArray(meta.calendarEvents)) state.calendarEvents = meta.calendarEvents;
     if (Array.isArray(meta.shoppingItems)) state.shoppingItems = meta.shoppingItems;
     if (Array.isArray(meta.baeminOrders)) state.baeminOrders = meta.baeminOrders;
+    if (Array.isArray(meta.coupangEats)) state.coupangEats = meta.coupangEats;
+    if (meta.travelPrefs && typeof meta.travelPrefs === 'object') state.travelPrefs = meta.travelPrefs;
     if (Array.isArray(payload.messages)) {
       const byId = new Map();
       payload.messages.forEach(function (m) { byId.set(m.id, m); });
@@ -1806,6 +2587,7 @@ window.FT = (function () {
       });
     }
     state.rev = (meta.rev || state.rev) + 1;
+    state.adminId = resolveAdmin(state);
     safeSet(localStorage, STATE_KEY, JSON.stringify(state));
     emit({ remote: true });
   }
@@ -1827,6 +2609,7 @@ window.FT = (function () {
         state.members = meta.members;
         state.rooms = meta.rooms || state.rooms;
         state.pins = meta.pins || {};
+        state.adminId = meta.adminId || resolveAdmin(state);
         state.inviteCode = meta.inviteCode || state.inviteCode;
         state.familyName = meta.familyName || state.familyName;
         state.payLedger = Array.isArray(meta.payLedger) ? meta.payLedger : [];
@@ -1835,10 +2618,15 @@ window.FT = (function () {
         state.calendarEvents = Array.isArray(meta.calendarEvents) ? meta.calendarEvents : [];
         state.shoppingItems = Array.isArray(meta.shoppingItems) ? meta.shoppingItems : [];
         state.baeminOrders = Array.isArray(meta.baeminOrders) ? meta.baeminOrders : [];
+        // 쿠팡이츠는 v1.5.8에서 생긴 항목 — 예전 가족 문서에는 없을 수 있다(그때는 빈 목록)
+        state.coupangEats = Array.isArray(meta.coupangEats) ? meta.coupangEats : [];
+        state.travelPrefs = (meta.travelPrefs && typeof meta.travelPrefs === 'object')
+          ? meta.travelPrefs : { hidden: [], notes: {} };
         // 메시지는 빈 배열도 그대로 반영한다 (예시 대화가 남아 보이지 않게)
         if (Array.isArray(loaded.messages)) state.messages = loaded.messages;
         safeSet(localStorage, STATE_KEY, JSON.stringify(state));
       }
+      remoteFamilyId = remote.familyId || null;
       remote.onChange(function (payload) { applyRemote(payload); });
       remoteReady = true;
       remoteNotice = '';
@@ -1902,6 +2690,7 @@ window.FT = (function () {
     // 준비 완료(데모는 항상 true, firebase는 가족 문서를 읽어 반영한 뒤 true)
     ready: function () { return remote ? remoteReady : true; },
     remoteNotice: function () { return remoteNotice; },
+    familyId: function () { return remoteFamilyId; },
     tabId: function () { return tabId; },
     // 세션 (로그인 기억 — 앱을 다시 열어도 자동 입장)
     myId: myId,
@@ -1934,6 +2723,7 @@ window.FT = (function () {
     calendarFor: calendarFor,
     calendarForCourse: calendarForCourse,
     addCalendarEvent: addCalendarEvent,
+    updateCalendarEvent: updateCalendarEvent,
     removeCalendarEvent: removeCalendarEvent,
     ymd: function (d) { return ymd(d || new Date()); },
     pad2: pad2,
@@ -1948,10 +2738,16 @@ window.FT = (function () {
     shareOf: function (entry, memberId) { return payAmountFor(entry, memberId); },
     sendAllowance: sendAllowance,
     createSplit: createSplit,
+    updatePayEntry: updatePayEntry,
+    deletePayEntry: deletePayEntry,
+    updateSplit: updateSplit,
+    deleteSplit: deleteSplit,
     markSplitPaid: markSplitPaid,
     markTransferred: markTransferred,
     savePayAccount: savePayAccount,
     addMission: addMission,
+    updateMission: updateMission,
+    deleteMission: deleteMission,
     completeMission: completeMission,
     missionsOf: missionsOf,
     splitShares: splitShares,
@@ -1979,10 +2775,28 @@ window.FT = (function () {
     baeminMemberTotals: baeminMemberTotals,
     baeminFor: baeminFor,
     createBaeminOrder: createBaeminOrder,
+    updateBaeminOrder: updateBaeminOrder,
     addBaeminItem: addBaeminItem,
     updateBaeminItem: updateBaeminItem,
     removeBaeminItem: removeBaeminItem,
     closeBaeminOrder: closeBaeminOrder,
+    deleteBaeminOrder: deleteBaeminOrder,
+    shareBaeminOrder: shareBaeminOrder,
+    // 🍽️ 쿠팡이츠 가족 공동 주문
+    coupangEatsList: coupangEatsList,
+    coupangEatsStore: coupangEatsStore,
+    coupangEatsItems: coupangEatsItems,
+    coupangEatsStoreTotal: coupangEatsStoreTotal,
+    coupangEatsTotal: coupangEatsTotal,
+    coupangEatsCounts: coupangEatsCounts,
+    coupangEatsMemberTotals: coupangEatsMemberTotals,
+    createCoupangEatsStore: createCoupangEatsStore,
+    addCoupangEatsItem: addCoupangEatsItem,
+    updateCoupangEatsItem: updateCoupangEatsItem,
+    removeCoupangEatsItem: removeCoupangEatsItem,
+    setCoupangEatsStatus: setCoupangEatsStatus,
+    shareCoupangEatsStore: shareCoupangEatsStore,
+    deleteCoupangEatsStore: deleteCoupangEatsStore,
     // 🧭 여행 가이드북
     loadTravel: loadTravel,
     travelLoaded: travelLoaded,
@@ -1991,6 +2805,15 @@ window.FT = (function () {
     travelCourse: travelCourse,
     travelCourseOfMessage: travelCourseOfMessage,
     sendTravel: sendTravel,
+    travelPref: travelPref,
+    travelHidden: travelHidden,
+    travelTitle: travelTitle,
+    travelMemo: travelMemo,
+    hideTravelCourse: hideTravelCourse,
+    showTravelCourse: showTravelCourse,
+    restoreTravelCourses: restoreTravelCourses,
+    updateTravelNote: updateTravelNote,
+    travelHiddenCount: function () { return travelPrefsOf().hidden.length; },
     familyRoomId: familyRoomId,
     // 파일(10MB · 청크 분할)
     fileLimitBytes: fileLimitBytes,
@@ -2002,14 +2825,23 @@ window.FT = (function () {
     fileReady: fileReady,
     // 액션
     joinFamily: joinFamily,
+    addMember: addMember,
+    updateMember: updateMember,
+    removeMember: removeMember,
     updateProfile: updateProfile,
     changeInviteCode: changeInviteCode,
+    isAdmin: isAdmin,
+    adminId: adminId,
     setAutoReply: setAutoReply,
     autoReplyOn: autoReplyOn,
     getDirectRoom: getDirectRoom,
     markRead: markRead,
     sendMessage: sendMessage,
     deleteMessage: deleteMessage,
+    deleteMessages: deleteMessages,
+    updateMessage: updateMessage,
+    renameRoom: renameRoom,
+    deleteRoom: deleteRoom,
     pinMessage: pinMessage,
     unpin: unpin,
     // 포맷
