@@ -13,7 +13,7 @@
 ## 라이브 주소
 
 - **https://family-talk.201fs.workers.dev/** (Cloudflare Worker · v1.5.1 · 실제 가족 Firebase 연결)
-- https://fs201fs-png.github.io/family-talk/ (GitHub Pages · v1.4.2 — 아래 v1.5.0 변경분은 GitHub 연결 후 푸시하면 반영)
+- https://fs201fs-png.github.io/family-talk/ (GitHub Pages · v1.5.8 · SW `family-talk-v19`)
 - 스마트폰 브라우저로 열고 "홈 화면에 추가"하면 앱처럼 설치됩니다.
 - 로그인 화면에는 초대코드를 표시하지 않습니다. 가족에게 받은 코드를 입력하세요.
 
