@@ -741,7 +741,7 @@
   }
 
   function guideHTML() {
-    const version = (FT && FT.APP_VERSION) || '1.6.2';
+    const version = (FT && FT.APP_VERSION) || '1.6.3';
     const tab = function (id, label) {
       const on = guideTab === id;
       return '<button class="guide-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" ' +
@@ -2960,7 +2960,7 @@
   }
 
   /* =========================================================
-     🧭 여행 가이드북 (120개 코스 · 가족톡 공유 · 가족 캘린더)
+     🧭 여행 가이드북 (130개 코스 · 가족톡 공유 · 가족 캘린더)
      ========================================================= */
   const TRAVEL_CATS = [
     { id: 'all', label: '전체' },
@@ -2969,9 +2969,10 @@
     { id: 'private-camping', label: '프라이빗 캠핑' },
     { id: 'kids', label: '아이와 함께' },
     { id: 'cablecar', label: '케이블카' },
-    { id: 'train', label: '관광열차' }
+    { id: 'train', label: '관광열차' },
+    { id: 'spa', label: '온천·스파' }
   ];
-  const TRAVEL_EMOJI = { domestic: '🏞️', overseas: '✈️', 'private-camping': '🏕️', kids: '🧸', cablecar: '🚠', train: '🚂' };
+  const TRAVEL_EMOJI = { domestic: '🏞️', overseas: '✈️', 'private-camping': '🏕️', kids: '🧸', cablecar: '🚠', train: '🚂', spa: '♨️' };
 
   function openTravel() {
     if (currentTab !== 'travel') travelPrevTab = currentTab;

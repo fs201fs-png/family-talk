@@ -2637,6 +2637,7 @@ button.file-card, button.share-row { font: inherit; text-align: left; cursor: po
 .travel-cat.is-kids { background: #FDEEF3; color: #974566; }
 .travel-cat.is-cablecar { background: #EAF3F6; color: #2A687A; }
 .travel-cat.is-train { background: #FBEEDF; color: #8A4B22; }
+.travel-cat.is-spa { background: #F3EAF6; color: #6B3C82; }
 .travel-card__dur { margin-left: auto; font-size: 13px; font-weight: 700; color: #5C6067; }
 .travel-card__title { font-size: 17px; font-weight: 900; color: #26292E; letter-spacing: -0.03em; }
 .travel-card__region { font-size: 13.5px; font-weight: 700; color: #45675F; }

@@ -13,7 +13,7 @@ window.FT = (function () {
   const SESSION_KEY = 'familytalk.session.v2';
   const LEGACY_SESSION_KEY = 'familytalk.session.v1';
   const CHANNEL_NAME = 'familytalk.channel.v1';
-  const APP_VERSION = '1.6.2';
+  const APP_VERSION = '1.6.3';
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   const COLORS = ['#E9A23B', '#E77C7C', '#7EA6E0', '#67B98A', '#A98BE0', '#E08BB0', '#5FB6C4'];
